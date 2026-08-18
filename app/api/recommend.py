@@ -25,11 +25,17 @@ def _save_geo_edit(pile_no: str, cycle_no: int,
                    rc_mpa: float, rock_strength: str, integrity: str,
                    structure_type: str, joint_combination: str,
                    groundwater_state: str, special: str,
+                   geo_overview: str | None,
                    session: Session) -> GeoParamRecord:
     """将中栏编辑后的参数写回地质参数表（标记 edited=True）。
 
     若该桩号+循环无原记录，则按编辑值新建一条。
+    geo_overview 为 V0.0.2 新增的自由文本概况，允许为 None/空串。
     """
+    # 空串转 None，避免 DB 里"空串 vs NULL"两态分化（页面回填时再统一判空即可）
+    if geo_overview is not None and geo_overview.strip() == "":
+        geo_overview = None
+
     record = session.exec(
         select(GeoParamRecord).where(
             GeoParamRecord.pile_no == pile_no,
@@ -45,6 +51,7 @@ def _save_geo_edit(pile_no: str, cycle_no: int,
             integrity=integrity, structure_type=structure_type,
             joint_combination=joint_combination,
             groundwater_state=groundwater_state, special=special,
+            geo_overview=geo_overview,  # V0.0.2
             code_rc=0, code_rock_strength=0, code_integrity=0,
             code_structure_type=0, code_joint_combination=0,
             code_groundwater=0, code_special=0,
@@ -59,6 +66,7 @@ def _save_geo_edit(pile_no: str, cycle_no: int,
         record.joint_combination = joint_combination
         record.groundwater_state = groundwater_state
         record.special = special
+        record.geo_overview = geo_overview  # V0.0.2
         record.edited = True
 
     # 同步建/更新循环索引
@@ -80,6 +88,7 @@ def _save_geo_edit(pile_no: str, cycle_no: int,
 def recommend(request: Request,
               pile_no: str = Form(...),
               cycle_no: int = Form(..., ge=1),
+              geo_overview: str | None = Form(default=None),  # V0.0.2 概况可选
               rc_mpa: float = Form(..., alias="Rc_Mpa"),
               rock_strength: str = Form(...),
               integrity: str = Form(...),
@@ -117,6 +126,7 @@ def recommend(request: Request,
             integrity=integrity, structure_type=structure_type,
             joint_combination=joint_combination,
             groundwater_state=groundwater_state, special=special,
+            geo_overview=geo_overview,
             session=session,
         )
 

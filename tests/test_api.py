@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from app import __version__
+
 
 def test_health(client):
     """/health 返回 6 模型状态。"""
@@ -14,11 +16,11 @@ def test_health(client):
 
 
 def test_version(client):
-    """/api/version 返回系统名与版本。"""
+    """/api/version 返回系统名与版本（动态与 app.__version__ 比对，升版本无需改用例）。"""
     r = client.get("/api/version")
     assert r.status_code == 200
     body = r.json()
-    assert body["version"] == "0.0.1"
+    assert body["version"] == __version__
     assert body["system"] == "Safe_Tunnel_Optimizer"
 
 
@@ -138,3 +140,54 @@ def test_recommendation_not_found(client):
     """查不存在的循环推荐 -> 404。"""
     r = client.get("/api/recommendations/K99+999/999")
     assert r.status_code == 404
+
+
+def test_geo_overview_round_trip(client):
+    """V0.0.2：围岩地质概况在 推送->落库->推荐覆盖 三条链路上都能写回。"""
+    from sqlmodel import Session, select
+
+    from app.core.db import engine
+    from app.core.models import GeoParamRecord
+
+    # 1. 外部推送带 geo_overview
+    overview_v1 = "灰黑色灰岩，中厚层状，节理较发育，围岩潮湿"
+    payload = {
+        "pile_no": "K36+000", "cycle_no": 7,
+        "params": {
+            "Rc_Mpa": 40.0, "rock_strength": "较坚硬", "integrity": "岩体较完整",
+            "structure_type": "块状", "joint_combination": "结合一般",
+            "groundwater_state": "潮湿", "special": "无",
+            "geo_overview": overview_v1,
+        },
+    }
+    r = client.post("/api/geo-params", json=payload)
+    assert r.status_code == 201
+
+    with Session(engine) as s:
+        rec = s.exec(
+            select(GeoParamRecord).where(
+                GeoParamRecord.pile_no == "K36+000",
+                GeoParamRecord.cycle_no == 7,
+            )
+        ).one()
+        assert rec.geo_overview == overview_v1
+
+    # 2. 推荐时表单传覆盖后的概况（用户在页面手改过），空串会被规范成 NULL
+    form = {
+        "pile_no": "K36+000", "cycle_no": "7", "Rc_Mpa": "40.0",
+        "rock_strength": "较坚硬", "integrity": "岩体较完整",
+        "structure_type": "块状", "joint_combination": "结合一般",
+        "groundwater_state": "潮湿", "special": "无",
+        "geo_overview": "   ",  # 空白会被规范为 None
+    }
+    r = client.post("/recommend", data=form)
+    assert r.status_code == 200
+
+    with Session(engine) as s:
+        rec = s.exec(
+            select(GeoParamRecord).where(
+                GeoParamRecord.pile_no == "K36+000",
+                GeoParamRecord.cycle_no == 7,
+            )
+        ).one()
+        assert rec.geo_overview is None  # 空白 -> None

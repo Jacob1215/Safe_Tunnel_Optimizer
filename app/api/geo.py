@@ -39,6 +39,8 @@ class GeoParamFields(BaseModel):
     joint_combination: str
     groundwater_state: str
     special: str
+    # V0.0.2 新增：自由描述型概况。可选，留空则 DB 落 NULL，不参与量化/推理。
+    geo_overview: Optional[str] = Field(default=None, description="围岩地质概况（自由文本）")
 
 
 class GeoParamAck(BaseModel):
@@ -124,6 +126,7 @@ def receive_geo_params(payload: GeoParamIn,
             code_joint_combination=q.joint_combination,
             code_groundwater=q.groundwater,
             code_special=q.special,
+            geo_overview=payload.params.geo_overview,  # V0.0.2 新增：可空
             edited=False,  # 标记来源为外部推送；中栏手工编辑后会置 True
         )
         session.add(record)
@@ -136,6 +139,7 @@ def receive_geo_params(payload: GeoParamIn,
         existing_geo.joint_combination = payload.params.joint_combination
         existing_geo.groundwater_state = payload.params.groundwater_state
         existing_geo.special = payload.params.special
+        existing_geo.geo_overview = payload.params.geo_overview  # V0.0.2
         existing_geo.code_rc = q.rc
         existing_geo.code_rock_strength = q.rock_strength
         existing_geo.code_integrity = q.integrity

@@ -97,6 +97,18 @@
 
                 <div class="flex-1 px-5 py-4">
                     <div class="space-y-3">
+                        {# V0.0.2 新增：围岩地质概况（自由描述，纯备注，不参与量化/推理） #}
+                        <div class="flex flex-col gap-1 px-3 py-2 rounded-md hover:bg-muted/50 transition-colors">
+                            <label for="geo_overview" class="text-sm text-foreground flex items-center gap-2">
+                                <i data-lucide="file-text" class="w-4 h-4 text-primary"></i>
+                                围岩地质概况
+                            </label>
+                            <textarea id="geo_overview" name="geo_overview" rows="8"
+                                      placeholder="例如：灰黑色灰岩，中厚层状，节理较发育，围岩潮湿，无明显不良地质&#10;（自由备注，不参与量化编码与模型推理）"
+                                      class="w-full border border-border rounded-md bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:border-primary resize-y leading-relaxed"
+                                      >{{ geo_record.geo_overview if geo_record and geo_record.geo_overview else '' }}</textarea>
+                        </div>
+
                         <div class="flex flex-col gap-1 px-3 py-2 rounded-md hover:bg-muted/50 transition-colors">
                             <label for="Rc_Mpa" class="text-sm text-foreground">岩石饱和单轴抗压强度 Rc</label>
                             <div class="relative">

@@ -48,6 +48,8 @@ class GeoParamRecord(SQLModel, table=True):
     joint_combination: str
     groundwater_state: str
     special: str
+    # V0.0.2 新增：自由描述型概况（岩性、节理、不良地质等），纯备注，不参与量化/推理
+    geo_overview: Optional[str] = Field(default=None, description="围岩地质概况（自由文本）")
 
     # 7 维量化码（与输入向量顺序一致）
     code_rc: int

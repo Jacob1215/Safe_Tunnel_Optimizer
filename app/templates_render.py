@@ -14,6 +14,7 @@ from typing import Any
 from fastapi.templating import Jinja2Templates
 
 from app.core.config import PROJECT_ROOT
+from app import __version__
 from app.core.decode import Decoder, OUTPUT_KEYS, SupportResult, get_decoder
 from app.core.quantize import get_quantizer
 
@@ -47,7 +48,7 @@ def render_index(request: Any, *,
         "request": request,
         "system_name": "Safe_Tunnel_Optimizer",
         "system_subtitle": "公路隧道支护智能设计系统",
-        "version": "V0.0.1",
+        "version": f"V{__version__}",
         "current_pile_no": pile_no or "—",
         "current_cycle_no": cycle_no or "—",
         "cycles": cycles or [],

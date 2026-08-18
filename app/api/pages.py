@@ -26,6 +26,8 @@ def _serialize_geo(rec: GeoParamRecord | None) -> dict | None:
         "joint_combination": rec.joint_combination,
         "groundwater_state": rec.groundwater_state,
         "special": rec.special,
+        # V0.0.2 新增：自由文本概况（None 时在模板里按空串回填）
+        "geo_overview": rec.geo_overview or "",
         "edited": rec.edited,
         "timestamp": rec.timestamp,
     }
