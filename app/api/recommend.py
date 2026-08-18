@@ -1,0 +1,218 @@
+"""支护参数推荐接口。
+
+按设计文档 3.3 节：用户点击"支护参数推荐"后，以中栏当前（含修改）参数
+生成 7 维量化向量，送入 6 模型推理，码还原后渲染右栏。
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Form, HTTPException, Request, status
+from sqlmodel import Session, select
+
+from app.core.db import engine
+from app.core.decode import get_decoder
+from app.core.inference import get_registry
+from app.core.models import CycleIndex, GeoParamRecord, SupportResultRecord
+from app.core.quantize import GeoParams, get_quantizer
+from app.templates_render import render_support_results
+
+router = APIRouter(tags=["recommend"])
+
+
+def _save_geo_edit(pile_no: str, cycle_no: int,
+                   rc_mpa: float, rock_strength: str, integrity: str,
+                   structure_type: str, joint_combination: str,
+                   groundwater_state: str, special: str,
+                   session: Session) -> GeoParamRecord:
+    """将中栏编辑后的参数写回地质参数表（标记 edited=True）。
+
+    若该桩号+循环无原记录，则按编辑值新建一条。
+    """
+    record = session.exec(
+        select(GeoParamRecord).where(
+            GeoParamRecord.pile_no == pile_no,
+            GeoParamRecord.cycle_no == cycle_no,
+        )
+    ).first()
+
+    if record is None:
+        record = GeoParamRecord(
+            pile_no=pile_no, cycle_no=cycle_no,
+            timestamp=datetime.now(timezone.utc),
+            rc_mpa=rc_mpa, rock_strength=rock_strength,
+            integrity=integrity, structure_type=structure_type,
+            joint_combination=joint_combination,
+            groundwater_state=groundwater_state, special=special,
+            code_rc=0, code_rock_strength=0, code_integrity=0,
+            code_structure_type=0, code_joint_combination=0,
+            code_groundwater=0, code_special=0,
+            edited=True,
+        )
+        session.add(record)
+    else:
+        record.rc_mpa = rc_mpa
+        record.rock_strength = rock_strength
+        record.integrity = integrity
+        record.structure_type = structure_type
+        record.joint_combination = joint_combination
+        record.groundwater_state = groundwater_state
+        record.special = special
+        record.edited = True
+
+    # 同步建/更新循环索引
+    cycle = session.exec(
+        select(CycleIndex).where(
+            CycleIndex.pile_no == pile_no,
+            CycleIndex.cycle_no == cycle_no,
+        )
+    ).first()
+    if cycle is None:
+        cycle = CycleIndex(pile_no=pile_no, cycle_no=cycle_no)
+        session.add(cycle)
+
+    session.flush()
+    return record
+
+
+@router.post("/recommend")
+def recommend(request: Request,
+              pile_no: str = Form(...),
+              cycle_no: int = Form(..., ge=1),
+              rc_mpa: float = Form(..., alias="Rc_Mpa"),
+              rock_strength: str = Form(...),
+              integrity: str = Form(...),
+              structure_type: str = Form(...),
+              joint_combination: str = Form(...),
+              groundwater_state: str = Form(...),
+              special: str = Form(...)):
+    """触发推理，返回右栏 HTML 片段（HTMX 替换右栏）。"""
+    geo = GeoParams(
+        rc_mpa=rc_mpa,
+        rock_strength=rock_strength,
+        integrity=integrity,
+        structure_type=structure_type,
+        joint_combination=joint_combination,
+        groundwater_state=groundwater_state,
+        special=special,
+    )
+    q = get_quantizer().quantize(geo)
+    vec = q.to_list()
+
+    # 推理
+    registry = get_registry()
+    codes = registry.predict_all(vec)
+
+    # 解码
+    decoder = get_decoder()
+    result = decoder.decode_all(codes)
+
+    # 持久化：先写回编辑后的地质参数，再写支护结果
+    with Session(engine) as session:
+        # _save_geo_edit 返回会话内的 GeoParamRecord，直接复用设量化码，避免再查一次
+        rec = _save_geo_edit(
+            pile_no=pile_no, cycle_no=cycle_no,
+            rc_mpa=rc_mpa, rock_strength=rock_strength,
+            integrity=integrity, structure_type=structure_type,
+            joint_combination=joint_combination,
+            groundwater_state=groundwater_state, special=special,
+            session=session,
+        )
+
+        # 量化码回写到地质参数记录
+        rec.code_rc = q.rc
+        rec.code_rock_strength = q.rock_strength
+        rec.code_integrity = q.integrity
+        rec.code_structure_type = q.structure_type
+        rec.code_joint_combination = q.joint_combination
+        rec.code_groundwater = q.groundwater
+        rec.code_special = q.special
+
+        # 覆盖同循环的支护结果
+        existing = session.exec(
+            select(SupportResultRecord).where(
+                SupportResultRecord.pile_no == pile_no,
+                SupportResultRecord.cycle_no == cycle_no,
+            )
+        ).first()
+        cfg = result.configs()
+        cd = result.codes()
+
+        if existing is None:
+            record = SupportResultRecord(
+                pile_no=pile_no, cycle_no=cycle_no, timestamp=datetime.now(timezone.utc),
+                code_shotcrete=cd["shotcrete"], code_steel_mesh=cd["steel_mesh"],
+                code_bolt=cd["bolt"], code_steel_arch=cd["steel_arch"],
+                code_secondary_lining=cd["secondary_lining"],
+                code_advanced_support=cd["advanced_support"],
+                config_shotcrete=cfg["shotcrete"], config_steel_mesh=cfg["steel_mesh"],
+                config_bolt=cfg["bolt"], config_steel_arch=cfg["steel_arch"],
+                config_secondary_lining=cfg["secondary_lining"],
+                config_advanced_support=cfg["advanced_support"],
+                input_vector=q.to_str(),
+            )
+            session.add(record)
+        else:
+            existing.timestamp = datetime.now(timezone.utc)
+            existing.code_shotcrete = cd["shotcrete"]
+            existing.code_steel_mesh = cd["steel_mesh"]
+            existing.code_bolt = cd["bolt"]
+            existing.code_steel_arch = cd["steel_arch"]
+            existing.code_secondary_lining = cd["secondary_lining"]
+            existing.code_advanced_support = cd["advanced_support"]
+            existing.config_shotcrete = cfg["shotcrete"]
+            existing.config_steel_mesh = cfg["steel_mesh"]
+            existing.config_bolt = cfg["bolt"]
+            existing.config_steel_arch = cfg["steel_arch"]
+            existing.config_secondary_lining = cfg["secondary_lining"]
+            existing.config_advanced_support = cfg["advanced_support"]
+            existing.input_vector = q.to_str()
+        session.commit()
+
+    # 渲染右栏片段
+    return render_support_results(
+        request=request,
+        pile_no=pile_no,
+        cycle_no=cycle_no,
+        result=result,
+        decoder=decoder,
+        input_vector=vec,
+    )
+
+
+@router.get("/api/recommendations/{pile_no}/{cycle_no}", tags=["recommend"])
+def get_recommendation(pile_no: str, cycle_no: int):
+    """调试用：取出某循环的支护结果 JSON。"""
+    with Session(engine) as session:
+        rec = session.exec(
+            select(SupportResultRecord).where(
+                SupportResultRecord.pile_no == pile_no,
+                SupportResultRecord.cycle_no == cycle_no,
+            )
+        ).first()
+        if rec is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                detail="该循环尚无推荐结果")
+        return {
+            "pile_no": rec.pile_no,
+            "cycle_no": rec.cycle_no,
+            "timestamp": rec.timestamp.isoformat() if rec.timestamp else None,
+            "input_vector": rec.input_vector,
+            "codes": {
+                "shotcrete": rec.code_shotcrete,
+                "steel_mesh": rec.code_steel_mesh,
+                "bolt": rec.code_bolt,
+                "steel_arch": rec.code_steel_arch,
+                "secondary_lining": rec.code_secondary_lining,
+                "advanced_support": rec.code_advanced_support,
+            },
+            "configs": {
+                "shotcrete": rec.config_shotcrete,
+                "steel_mesh": rec.config_steel_mesh,
+                "bolt": rec.config_bolt,
+                "steel_arch": rec.config_steel_arch,
+                "secondary_lining": rec.config_secondary_lining,
+                "advanced_support": rec.config_advanced_support,
+            },
+        }

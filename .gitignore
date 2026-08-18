@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+ENV/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 环境与本地配置
+.env
+.env.local
+
+# 数据库与数据
+data/*.db
+data/*.db-journal
+data/*.sqlite
+data/*.sqlite-journal
+
+# 模型权重（体积大，按需取消注释）
+# models/*.pkl
+# models/*.joblib
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# 操作系统
+.DS_Store
+Thumbs.db
+
+# 开发文档（内部资料，不入库）
+开发文档/
+*.local.md

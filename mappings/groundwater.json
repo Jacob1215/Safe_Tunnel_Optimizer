@@ -1,0 +1,13 @@
+{
+  "field": "groundwater_state",
+  "field_type": "enum",
+  "values": {
+    "无水": 1,
+    "潮湿": 2,
+    "点滴状出水": 3,
+    "淋雨": 4,
+    "线流状出水": 5,
+    "涌流状出水": 6
+  },
+  "default_code": 1
+}

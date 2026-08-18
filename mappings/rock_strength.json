@@ -1,0 +1,11 @@
+{
+  "field": "rock_strength",
+  "field_type": "enum",
+  "values": {
+    "坚硬岩": 1,
+    "较坚硬": 2,
+    "较软岩": 3,
+    "软岩": 4
+  },
+  "default_code": 1
+}

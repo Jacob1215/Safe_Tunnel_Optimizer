@@ -1,0 +1,11 @@
+{
+  "field": "integrity",
+  "field_type": "enum",
+  "values": {
+    "岩体破碎": 1,
+    "岩体较破碎": 2,
+    "岩体较完整": 3,
+    "岩体完整": 4
+  },
+  "default_code": 1
+}

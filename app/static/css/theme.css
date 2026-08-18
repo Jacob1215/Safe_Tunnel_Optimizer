@@ -1,0 +1,36 @@
+/* Safe Tunnel Optimizer 主题补充样式 */
+
+/* Tailwind 语义令牌回退（与工作台设计稿一致） */
+.bg-background { background-color: var(--sto-background); }
+.text-foreground { color: var(--sto-foreground); }
+.bg-card { background-color: var(--sto-card); }
+.text-muted-foreground { color: var(--sto-muted-foreground); }
+.bg-muted { background-color: var(--sto-muted); }
+.border-border { border-color: var(--sto-border); }
+.bg-primary { background-color: var(--sto-primary); }
+.text-primary { color: var(--sto-primary); }
+.text-primary-foreground { color: var(--sto-primary-foreground); }
+.ring-primary { --tw-ring-color: var(--sto-primary); }
+
+/* HTMX 请求中按钮态 */
+.htmx-request #recommend-btn {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.htmx-request #recommend-btn::after {
+  content: '推理中…';
+}
+
+/* 表单元素基础 */
+input[type="number"], select {
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+/* 滚动条美化 */
+.workspace::-webkit-scrollbar { width: 8px; }
+.workspace::-webkit-scrollbar-track { background: var(--sto-muted); }
+.workspace::-webkit-scrollbar-thumb {
+  background: var(--sto-border);
+  border-radius: 4px;
+}
+.workspace::-webkit-scrollbar-thumb:hover { background: var(--sto-muted-foreground); }

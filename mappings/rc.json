@@ -1,0 +1,12 @@
+{
+  "field": "Rc_Mpa",
+  "field_type": "numeric_bin",
+  "unit": "MPa",
+  "bins": [
+    { "min": 5, "max": 15, "code": 1, "label": "5~15" },
+    { "min": 15, "max": 30, "code": 2, "label": "15~30" },
+    { "min": 30, "max": 60, "code": 3, "label": "30~60" },
+    { "min": 60, "max": 100, "code": 4, "label": "60~100" }
+  ],
+  "out_of_range_fallback": 1
+}

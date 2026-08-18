@@ -1,0 +1,10 @@
+{
+  "field": "joint_combination",
+  "field_type": "enum",
+  "values": {
+    "结合差": 1,
+    "结合一般": 2,
+    "结合好": 3
+  },
+  "default_code": 1
+}

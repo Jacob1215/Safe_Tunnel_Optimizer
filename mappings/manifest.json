@@ -1,0 +1,30 @@
+{
+  "version": "V0.0.1",
+  "description": "Safe_Tunnel_Optimizer 输入向量与输出构件清单",
+  "input_vector_order": [
+    "Rc_Mpa",
+    "rock_strength",
+    "integrity",
+    "structure_type",
+    "joint_combination",
+    "groundwater_state",
+    "special"
+  ],
+  "input_mapping_files": {
+    "Rc_Mpa": "rc.json",
+    "rock_strength": "rock_strength.json",
+    "integrity": "integrity.json",
+    "structure_type": "structure_type.json",
+    "joint_combination": "joint_combination.json",
+    "groundwater_state": "groundwater.json",
+    "special": "special.json"
+  },
+  "output_components": [
+    { "key": "shotcrete", "label": "喷射混凝土", "mapping_file": "shotcrete.json" },
+    { "key": "steel_mesh", "label": "钢筋网", "mapping_file": "steel_mesh.json" },
+    { "key": "bolt", "label": "锚杆", "mapping_file": "bolt.json" },
+    { "key": "steel_arch", "label": "钢拱架", "mapping_file": "steel_arch.json" },
+    { "key": "secondary_lining", "label": "二次衬砌", "mapping_file": "secondary_lining.json" },
+    { "key": "advanced_support", "label": "超前支护", "mapping_file": "advanced_support.json" }
+  ]
+}

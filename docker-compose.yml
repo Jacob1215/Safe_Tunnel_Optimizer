@@ -1,0 +1,28 @@
+services:
+  app:
+    build: .
+    image: safe-tunnel-optimizer:0.0.1
+    container_name: sto-app
+    ports:
+      - "8100:8000"
+    environment:
+      - DB_PATH=/app/data/sto.db
+      - MODEL_DIR=/app/models
+      - MAPPING_DIR=/app/mappings
+      - PORT=8000
+      - LOG_LEVEL=INFO
+      - ALLOW_STUB_MODELS=true
+    volumes:
+      # 数据库持久化
+      - ./data:/app/data
+      # 模型权重：替换 .pkl 后点 /admin/models/html 热重载，无需重建镜像
+      - ./models:/app/models
+      # 码表：调整枚举只需改 JSON 并重启容器
+      - ./mappings:/app/mappings
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3); sys.exit(0 if r.status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3

@@ -1,0 +1,21 @@
+# Web 框架与运行时
+fastapi==0.115.*
+uvicorn[standard]==0.32.*
+gunicorn==23.*
+
+# 模板与表单
+jinja2==3.1.*
+python-multipart==0.0.*
+
+# 数据库与配置
+sqlmodel==0.0.22.*
+pydantic-settings==2.6.*
+
+# 机器学习推理
+joblib==1.4.*
+scikit-learn==1.5.*
+
+# 测试与质量
+pytest==8.*
+httpx==0.27.*
+ruff==0.7.*
