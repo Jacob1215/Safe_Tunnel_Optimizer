@@ -1,5 +1,5 @@
 {
-  "version": "V0.0.1",
+  "version": "V0.0.13",
   "description": "Safe_Tunnel_Optimizer 输入向量与输出构件清单",
   "input_vector_order": [
     "Rc_Mpa",
@@ -8,7 +8,8 @@
     "structure_type",
     "joint_combination",
     "groundwater_state",
-    "special"
+    "special",
+    "clearance"
   ],
   "input_mapping_files": {
     "Rc_Mpa": "rc.json",
@@ -20,11 +21,11 @@
     "special": "special.json"
   },
   "output_components": [
-    { "key": "shotcrete", "label": "喷射混凝土", "mapping_file": "shotcrete.json" },
-    { "key": "steel_mesh", "label": "钢筋网", "mapping_file": "steel_mesh.json" },
-    { "key": "bolt", "label": "锚杆", "mapping_file": "bolt.json" },
-    { "key": "steel_arch", "label": "钢拱架", "mapping_file": "steel_arch.json" },
-    { "key": "secondary_lining", "label": "二次衬砌", "mapping_file": "secondary_lining.json" },
-    { "key": "advanced_support", "label": "超前支护", "mapping_file": "advanced_support.json" }
+    { "key": "shotcrete", "label": "喷射混凝土", "mapping_file": "shotcrete.json", "model_file": "XGBoost_0_Shotcrete_Classification_model.pkl" },
+    { "key": "steel_mesh", "label": "钢筋网", "mapping_file": "steel_mesh.json", "model_file": "XGBoost_1_Steel_mesh_Classification_model.pkl" },
+    { "key": "bolt", "label": "锚杆", "mapping_file": "bolt.json", "model_file": "XGBoost_2_Anchor_bolt_Classification_model.pkl" },
+    { "key": "steel_arch", "label": "钢拱架", "mapping_file": "steel_arch.json", "model_file": "XGBoost_3_Steel_arch_Classification_model.pkl" },
+    { "key": "secondary_lining", "label": "二次衬砌", "mapping_file": "secondary_lining.json", "model_file": "XGBoost_4_Secondary_lining_Classification_model.pkl" },
+    { "key": "advanced_support", "label": "超前支护", "mapping_file": "advanced_support.json", "model_file": "XGBoost_5_Advanced_support_Classification_model.pkl" }
   ]
 }

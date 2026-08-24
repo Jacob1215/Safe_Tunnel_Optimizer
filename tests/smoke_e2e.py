@@ -63,7 +63,7 @@ def main() -> int:
     assert s == 201, body
     quantized = body["quantized"] if isinstance(body, dict) else None
     print(f"    量化向量 = {quantized}")
-    assert quantized == [3, 2, 3, 2, 2, 2, 1]
+    assert quantized == [3, 2, 3, 2, 2, 2, 1, 1]
 
     # 3. 首页渲染
     s, html = get("/")

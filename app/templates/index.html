@@ -26,6 +26,13 @@
             </div>
         </div>
         <div class="flex items-center gap-6 text-sm">
+            {# V0.0.4：形象面貌页跳转后顶部状态栏显示当前工作面（未跳转则不显示） #}
+            {% if current_face %}
+            <div class="flex items-center gap-2 text-muted-foreground">
+                <i data-lucide="mountain" class="w-4 h-4 text-primary"></i>
+                <span>当前工作面：<span class="font-medium text-foreground">{{ current_face.name }}</span></span>
+            </div>
+            {% endif %}
             <div class="flex items-center gap-2 text-muted-foreground">
                 <i data-lucide="map-pin" class="w-4 h-4 text-primary"></i>
                 <span>当前桩号：<span class="font-medium text-foreground">{{ current_pile_no }}</span></span>
@@ -51,6 +58,34 @@
                     开挖循环
                 </h2>
             </div>
+
+            {# V0.0.3 新增：手动录入开挖循环（桩号 + 循环编号） #}
+            <details class="border-b border-border">
+                <summary class="cursor-pointer list-none px-4 py-2 text-xs font-medium text-primary hover:bg-muted flex items-center gap-1.5">
+                    <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                    新增开挖循环
+                </summary>
+                <form method="post" action="/cycles" class="px-3 py-3 space-y-2">
+                    <div>
+                        <label for="new-pile-no" class="text-[11px] text-muted-foreground">桩号</label>
+                        <input id="new-pile-no" name="pile_no" type="text" required
+                               placeholder="如 K35+120"
+                               class="w-full border border-border rounded-md bg-background px-2 py-1.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+                    </div>
+                    <div>
+                        <label for="new-cycle-no" class="text-[11px] text-muted-foreground">循环编号</label>
+                        <input id="new-cycle-no" name="cycle_no" type="number" min="1" required
+                               placeholder="如 1"
+                               class="w-full border border-border rounded-md bg-background px-2 py-1.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+                    </div>
+                    <button type="submit"
+                            class="w-full inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-white bg-primary hover:bg-[var(--sto-primary-dark)]">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                        创建并进入
+                    </button>
+                </form>
+            </details>
+
             <div class="flex-1 overflow-auto">
                 {% if cycles %}
                 <div class="px-3 py-1 space-y-1">
@@ -82,18 +117,19 @@
                     <i data-lucide="settings" class="w-4 h-4 text-primary"></i>
                     围岩地质参数
                 </h2>
-                <span class="text-xs text-muted-foreground">{% if geo_record %}可编辑{% else %}空态{% endif %}</span>
+                <span class="text-xs text-muted-foreground">{% if geo_record %}可编辑{% else %}新增{% endif %}</span>
             </div>
 
-            {% if geo_record %}
+            {% if has_current_cycle %}
             <form id="recommend-form"
                   hx-post="/recommend"
                   hx-target="#support-results"
                   hx-swap="outerHTML"
                   hx-indicator="#recommend-btn"
+                  enctype="multipart/form-data"
                   class="flex-1 flex flex-col">
-                <input type="hidden" name="pile_no" value="{{ geo_record.pile_no }}">
-                <input type="hidden" name="cycle_no" value="{{ geo_record.cycle_no }}">
+                <input type="hidden" name="pile_no" value="{{ current_pile_no }}">
+                <input type="hidden" name="cycle_no" value="{{ current_cycle_no }}">
 
                 <div class="flex-1 px-5 py-4">
                     <div class="space-y-3">
@@ -112,19 +148,19 @@
                         <div class="flex flex-col gap-1 px-3 py-2 rounded-md hover:bg-muted/50 transition-colors">
                             <label for="Rc_Mpa" class="text-sm text-foreground">岩石饱和单轴抗压强度 Rc</label>
                             <div class="relative">
-                                <input id="Rc_Mpa" name="Rc_Mpa" type="number" value="{{ geo_record.rc_mpa }}" step="0.1" min="5" max="100"
+                                <input id="Rc_Mpa" name="Rc_Mpa" type="number" value="{{ geo_record.rc_mpa if geo_record else '' }}" step="0.1" min="5" max="100"
                                        class="w-full border border-border rounded-md bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:border-primary" />
                                 <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">MPa</span>
                             </div>
                         </div>
 
                         {% set fields = [
-                            ('rock_strength', '岩石强度', enum_options.rock_strength, geo_record.rock_strength),
-                            ('integrity', '岩体完整程度', enum_options.integrity, geo_record.integrity),
-                            ('structure_type', '结构类型', enum_options.structure_type, geo_record.structure_type),
-                            ('joint_combination', '主要结构面结合程度', enum_options.joint_combination, geo_record.joint_combination),
-                            ('groundwater_state', '地下水状态', enum_options.groundwater_state, geo_record.groundwater_state),
-                            ('special', '特殊', enum_options.special, geo_record.special),
+                            ('rock_strength', '岩石强度', enum_options.rock_strength, geo_record.rock_strength if geo_record else ''),
+                            ('integrity', '岩体完整程度', enum_options.integrity, geo_record.integrity if geo_record else ''),
+                            ('structure_type', '结构类型', enum_options.structure_type, geo_record.structure_type if geo_record else ''),
+                            ('joint_combination', '主要结构面结合程度', enum_options.joint_combination, geo_record.joint_combination if geo_record else ''),
+                            ('groundwater_state', '地下水状态', enum_options.groundwater_state, geo_record.groundwater_state if geo_record else ''),
+                            ('special', '特殊', enum_options.special, geo_record.special if geo_record else ''),
                         ] %}
                         {% for field_id, label, options, current in fields %}
                         <div class="flex flex-col gap-1 px-3 py-2 rounded-md hover:bg-muted/50 transition-colors">
@@ -137,18 +173,112 @@
                             </select>
                         </div>
                         {% endfor %}
+
+                        {# V0.0.3 新增：围岩级别（人工下拉）+ 建筑限界（自由文本，模型第 8 维） #}
+                        <div class="flex flex-col gap-1 px-3 py-2 rounded-md hover:bg-muted/50 transition-colors">
+                            <label for="rock_grade" class="text-sm text-foreground flex items-center gap-2">
+                                <i data-lucide="layers" class="w-4 h-4 text-primary"></i>
+                                围岩级别
+                            </label>
+                            <div class="flex items-center gap-2">
+                                <select id="rock_grade" name="rock_grade"
+                                        class="flex-1 border border-border rounded-md bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:border-primary">
+                                    <option value="">未判断</option>
+                                    {% for g in rock_grade_options %}
+                                    <option value="{{ g }}" {% if geo_record and geo_record.rock_grade == g %}selected{% endif %}>{{ g }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="button" id="grade-judge-btn"
+                                        class="inline-flex items-center gap-1 rounded-md px-3 py-2 text-sm font-medium text-white bg-primary hover:bg-[var(--sto-primary-dark)]">
+                                    <i data-lucide="check" class="w-4 h-4"></i>
+                                    判断
+                                </button>
+                            </div>
+                            <div id="grade-output" class="text-xs text-muted-foreground mt-1">
+                                {% if geo_record and geo_record.rock_grade %}当前围岩级别：{{ geo_record.rock_grade }}{% else %}点击「判断」输出当前所选围岩级别{% endif %}
+                            </div>
+                        </div>
+
+                        <div class="flex flex-col gap-1 px-3 py-2 rounded-md hover:bg-muted/50 transition-colors">
+                            <label for="clearance" class="text-sm text-foreground flex items-center gap-2">
+                                <i data-lucide="ruler" class="w-4 h-4 text-primary"></i>
+                                建筑限界
+                            </label>
+                            <input id="clearance" name="clearance" type="text"
+                                   value="{{ geo_record.clearance if geo_record else '' }}"
+                                   placeholder="自由文本（如标准限界；纯数字将作为模型第 8 维整数码）"
+                                   class="w-full border border-border rounded-md bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:border-primary" />
+                        </div>
+
+                        {# V0.0.2 新增：围岩地质参数下方两个图片框（掌子面照片 / 地质素描图）。
+                           展示 + 上传一体：点击卡片或拖拽选图，随「支护参数推荐」表单一并提交保存。#}
+                        <div class="grid grid-cols-2 gap-3 px-1 pt-2">
+                            {% set cards = [
+                                ('face_image', '掌子面照片', 'camera', geo_record.face_image_url if geo_record else None, '掌子面实拍'),
+                                ('sketch_image', '地质素描图',   'pencil', geo_record.sketch_image_url if geo_record else None, '素描/描述图'),
+                            ] %}
+                            {% for fname, flabel, ficon, furl, fph in cards %}
+                            <label for="{{ fname }}"
+                                   class="group relative flex flex-col gap-2 cursor-pointer rounded-md border-2 border-dashed border-border hover:border-primary/50 bg-background px-3 py-4 text-center transition-colors has-file:border-solid has-file:border-border overflow-hidden">
+                                <span class="inline-flex items-center justify-center gap-1.5 text-sm font-medium text-foreground">
+                                    <i data-lucide="{{ ficon }}" class="w-4 h-4 text-primary"></i>
+                                    {{ flabel }}
+                                </span>
+                                <input id="{{ fname }}" name="{{ fname }}" type="file"
+                                       accept="image/jpeg,image/png,image/webp"
+                                       class="hidden upload-input"
+                                       data-preview="{{ fname }}-preview"
+                                       data-empty-label="{{ fname }}-empty" />
+                                {% if furl %}
+                                <img id="{{ fname }}-preview"
+                                     src="{{ furl }}"
+                                     alt="{{ flabel }}"
+                                     class="mx-auto max-h-36 rounded border border-border object-contain bg-[var(--sto-surface-blue-light)] upload-preview" />
+                                <div id="{{ fname }}-empty" class="hidden text-xs text-muted-foreground space-y-1">
+                                    <i data-lucide="upload" class="w-7 h-7 mx-auto opacity-50"></i>
+                                    <div>点击或拖拽上传</div>
+                                    <div>≤ 5MB，JPG/PNG/WEBP</div>
+                                </div>
+                                {% else %}
+                                <img id="{{ fname }}-preview"
+                                     alt="{{ flabel }}"
+                                     class="hidden mx-auto max-h-36 rounded border border-border object-contain bg-[var(--sto-surface-blue-light)] upload-preview" />
+                                <div id="{{ fname }}-empty" class="text-xs text-muted-foreground space-y-1">
+                                    <i data-lucide="upload" class="w-7 h-7 mx-auto opacity-50"></i>
+                                    <div>点击或拖拽上传</div>
+                                    <div>≤ 5MB，JPG/PNG/WEBP</div>
+                                </div>
+                                {% endif %}
+                                <div class="{{ fname }}-filename text-[11px] truncate text-muted-foreground"></div>
+                            </label>
+                            {% endfor %}
+                        </div>
                     </div>
                 </div>
 
                 <div class="px-5 py-4 border-t border-border bg-card mt-auto">
-                    <button id="recommend-btn" type="submit"
-                            class="w-full inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium text-[var(--sto-state-error-foreground)] bg-[var(--sto-state-error)] hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sto-state-error)] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                            style="box-shadow: var(--sto-shadow-1);">
-                        <i data-lucide="play" class="w-4 h-4"></i>
-                        <span>支护参数推荐</span>
-                    </button>
-                    <p class="mt-2 text-xs text-center text-muted-foreground">
-                        推理以当前表单值为准，修改后点击按钮触发
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="save-params-btn"
+                                hx-post="/api/geo-params/manual"
+                                hx-target="#save-params-status"
+                                hx-swap="innerHTML"
+                                hx-include="#recommend-form"
+                                hx-indicator="#save-params-btn"
+                                class="inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium text-white bg-[var(--sto-primary)] hover:bg-[var(--sto-primary-dark)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sto-primary)] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                                style="box-shadow: var(--sto-shadow-1);">
+                            <i data-lucide="save" class="w-4 h-4"></i>
+                            <span>保存参数</span>
+                        </button>
+                        <button id="recommend-btn" type="submit"
+                                class="inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium text-[var(--sto-state-error-foreground)] bg-[var(--sto-state-error)] hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sto-state-error)] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                                style="box-shadow: var(--sto-shadow-1);">
+                            <i data-lucide="play" class="w-4 h-4"></i>
+                            <span>支护参数推荐</span>
+                        </button>
+                    </div>
+                    <div id="save-params-status" class="mt-2 text-xs text-center text-muted-foreground min-h-[1rem]"></div>
+                    <p class="mt-1 text-xs text-center text-muted-foreground">
+                        「保存参数」仅落盘不推理；「支护参数推荐」落盘并触发 6 模型推理
                     </p>
                 </div>
             </form>
@@ -156,8 +286,8 @@
             <div class="flex-1 flex items-center justify-center px-5">
                 <div class="text-center text-muted-foreground">
                     <i data-lucide="file-search" class="w-10 h-10 mx-auto mb-3 opacity-30"></i>
-                    <div class="text-sm">无当前循环的围岩参数</div>
-                    <div class="mt-1 text-xs">外部程序 POST /api/geo-params 推送后将在此展示</div>
+                    <div class="text-sm">无当前开挖循环</div>
+                    <div class="mt-1 text-xs">请先在左栏「新增开挖循环」，或由外部程序推送参数</div>
                 </div>
             </div>
             {% endif %}

@@ -33,8 +33,13 @@ logging.basicConfig(
 async def lifespan(app: FastAPI):
     """应用生命周期：启动加载，停止清理。"""
     logger.info("Safe_Tunnel_Optimizer %s 启动中…", __version__)
+    settings = get_settings()
     init_db()
-    logger.info("数据库初始化完成：%s", get_settings().db_url)
+    logger.info("数据库初始化完成：%s", settings.db_url)
+
+    # V0.0.2：上传目录（掌子面照片/地质素描图）启动时创建
+    upload_dir = settings.upload_dir_abs
+    logger.info("上传目录已就绪：%s", upload_dir.as_posix())
 
     registry = get_registry()
     h = registry.health()
@@ -57,10 +62,16 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    settings = get_settings()
+
     # 静态资源：css / js
     static_dir = PROJECT_ROOT / "app" / "static"
     static_dir.mkdir(parents=True, exist_ok=True)
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+    # V0.0.2：上传的图片（掌子面/地质素描）通过 /uploads/<filename> 提供
+    upload_dir_abs = settings.upload_dir_abs
+    app.mount("/uploads", StaticFiles(directory=str(upload_dir_abs)), name="uploads")
 
     # 路由
     from app.api import admin, geo, pages, recommend

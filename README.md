@@ -4,20 +4,42 @@
 
 系统作为服务端被动接收外部程序推送的围岩地质参数，经 7 维量化编码送入 6 个机器学习模型推理，输出 6 类支护构件（喷砼 / 钢筋网 / 锚杆 / 钢拱架 / 二次衬砌 / 超前支护）的配置编码，供工程师在 Web 工作台复核与调整。
 
-**当前版本：V0.0.1**
+**当前版本：V0.0.13**
 
 ---
 
 ## 功能概览
 
+### 核心功能
+
 - **参数接收**：`POST /api/geo-params` 被动接收围岩地质参数（JSON 报文），Pydantic 校验后落库，不做参数计算。
 - **量化编码**：Rc 按区间分箱 + 6 项定性枚举映射，输出 7 维整数码向量。码表外置 JSON，调整枚举/区间不必改代码。
-- **模型推理**：6 个构件模型常驻内存，启动时一次性加载，推理为内存调用。
+- **模型推理**：6 个 XGBoost 构件模型常驻内存，启动时一次性加载，推理为内存调用。
 - **码还原**：6 构件类别码经码表还原为配置编码字符串（如喷砼码 1 → `C25_15_拱墙_无`）。
 - **三栏工作台**：左栏循环列表、中栏参数编辑、右栏支护结果，HTMX 局部刷新联动。
-- **模型管理**：`/admin/models` 只读后台 + 热重载接口，模型权重作为挂载卷 drop-in 替换。
 
-V0.0.1 不含：用户登录/权限、按桩号/时间筛选 UI、模型在线训练、PostgreSQL 迁移、CI/CD。
+### 隧道工程形象面貌（V0.0.4+）
+
+- **门户页面**：展示全部工作面，按标段分组（土建Ⅰ标 / 土建Ⅱ标）
+- **工作面管理**：施工方法、建筑限界、开工桩号、事实进度桩号、今日进尺、累计进尺
+- **围岩支护智能推荐**：选择工作面后跳转 STO 工作台
+
+### 设代日志（V0.0.6+）
+
+- 按标段按日期填写，一个标段一份日志（日期去重）
+- 内容：天气、工程进展、现场检查/验收、地质编录、设计文件、会议、质量安全、设代建议等
+- 每个工作面一行今日进尺 + 桩号填报，保存后联动更新工作面进度
+- 形象图片上传（支持同日多张）、Markdown 导出
+- 已保存日志日期标注 OK，加载已填信息支持修改
+
+### 施工方案图与工程概况（V0.0.12+）
+
+- 施工方案图：全局单图，支持上传/替换/删除，按原始比例自适应展示
+- 工程概况：纯文本框，展示工程基本信息（隧道名称、起止桩号、长度、断面形式等）
+
+### 模型管理
+
+- `/admin/models` 只读后台 + 热重载接口，模型权重作为挂载卷 drop-in 替换
 
 ## 技术栈
 
@@ -25,9 +47,9 @@ V0.0.1 不含：用户登录/权限、按桩号/时间筛选 UI、模型在线�
 | --- | --- |
 | 运行时 | Python 3.13 |
 | 后端 | FastAPI + Uvicorn（开发）/ Gunicorn+UvicornWorker（生产） |
-| 模板/交互 | Jinja2 + HTMX + 原生 CSS |
+| 模板/交互 | Jinja2 + HTMX + 原生 CSS（红蓝工程主题） |
 | 校验 | Pydantic v2 |
-| ML 推理 | joblib + scikit-learn/XGBoost 适配 |
+| ML 推理 | joblib + XGBoost |
 | 码表/配置 | JSON 外置 |
 | 数据库 | SQLite + SQLModel |
 | 配置 | pydantic-settings + .env |
@@ -40,26 +62,27 @@ V0.0.1 不含：用户登录/权限、按桩号/时间筛选 UI、模型在线�
 safe-tunnel-optimizer/
 ├── app/
 │   ├── main.py                FastAPI 入口，启动时加载 6 模型
-│   ├── __init__.py            __version__ = "0.0.1"
+│   ├── __init__.py            __version__ = "0.0.13"
 │   ├── templates_render.py    Jinja2 渲染封装
 │   ├── api/
 │   │   ├── geo.py             POST /api/geo-params 接收围岩参数
 │   │   ├── recommend.py       POST /recommend 触发推理→右栏片段
-│   │   ├── pages.py           GET / 首页、GET /cycles/{id} 联动
+│   │   ├── pages.py           形象面貌页 + 设代日志 + 施工方案图 + 工程概况 API
 │   │   └── admin.py           GET /admin/models(+html) 热重载骨架
 │   ├── core/
 │   │   ├── config.py          Settings（DB_PATH/MODEL_DIR/MAPPING_DIR/PORT）
 │   │   ├── db.py              SQLModel 引擎 + 事务作用域
-│   │   ├── models.py          3 张表（循环/地质/支护）
+│   │   ├── models.py          8 张表（循环/地质/支护/工作面/设代日志/设代图片/施工方案图/工程概况）
 │   │   ├── quantize.py        7 维量化编码
 │   │   ├── decode.py          6 构件码→配置编码
-│   │   └── inference.py       ModelRegistry + StubModel 桩实现
-│   ├── templates/             base/index/_support_results（红蓝主题）
+│   │   ├── inference.py       ModelRegistry + StubModel 桩实现
+│   │   └── uploads.py         图片上传/删除/路径管理
+│   ├── templates/             base/index/faces（红蓝主题）
 │   └── static/                theme.css / app.js
 ├── mappings/                  7 输入码表 + 6 输出码表 + manifest.json
-├── models/                    预留：6 个 .pkl 权重挂载点（当前为桩）
-├── data/                       SQLite 数据库
-├── tests/                      28 项单测 + 端到端烟雾脚本
+├── models/                    6 个 .pkl 权重（XGBoost，挂载卷热替换）
+├── data/                       SQLite 数据库 + 上传图片
+├── tests/                      单测 + 端到端烟雾脚本
 ├── Dockerfile                  多阶段 python:3.13-slim
 ├── docker-compose.yml          单服务 + 三卷挂载
 ├── requirements.txt
@@ -89,7 +112,8 @@ cp .env.example .env
 uvicorn app.main:app --reload --port 8000
 
 # 5. 浏览器访问
-# http://localhost:8000
+# http://localhost:8000          形象面貌门户
+# http://localhost:8000/workbench  STO 工作台
 ```
 
 ## Docker 部署
@@ -103,19 +127,11 @@ docker compose down               # 停止
 
 容器端口默认映射 `8100:8000`（外部 8100 → 容器内 8000），可在 [docker-compose.yml](docker-compose.yml) 修改。
 
-**Docker 装在 WSL 内（非 Docker Desktop）的访问说明**：端口不自动转发到 Windows localhost，需用 WSL 的 eth0 IP 访问：
-
-```bash
-# 在 WSL 内取 IP
-hostname -I | cut -d' ' -f1
-# 浏览器访问 http://<WSL_IP>:8100
-```
-
 三卷挂载实现热替换：
 
 | 卷 | 容器路径 | 用途 |
 | --- | --- | --- |
-| `./data` | `/app/data` | SQLite 持久化 |
+| `./data` | `/app/data` | SQLite 持久化 + 上传图片 |
 | `./models` | `/app/models` | 模型权重，替换 .pkl 后热重载无需重建镜像 |
 | `./mappings` | `/app/mappings` | 码表，可热替换 |
 
@@ -123,14 +139,22 @@ hostname -I | cut -d' ' -f1
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/` | 三栏工作台首页 |
+| GET | `/` | 隧道工程形象面貌门户页 |
+| GET | `/workbench` | STO 三栏工作台 |
 | GET | `/cycles/{id}` | 切换循环（联动三栏） |
 | POST | `/api/geo-params` | 接收围岩参数（JSON），返回量化向量与 cycle_id |
 | POST | `/recommend` | 触发推理（表单提交中栏参数），返回右栏 HTML 片段 |
-| GET | `/api/recommendations/{pile_no}/{cycle_no}` | 取某循环支护结果 JSON（调试用） |
-| GET | `/fragments/support/{pile_no}/{cycle_no}` | 从历史结果渲染右栏片段 |
+| GET | `/api/recommendations/{pile_no}/{cycle_no}` | 取某循环支护结果 JSON |
 | GET | `/health` | 健康检查：6 模型加载状态 |
 | GET | `/api/version` | 版本信息 |
+| GET | `/api/section-log` | 加载标段设代日志信息 |
+| POST | `/api/section-log/{log_id}/images` | 设代日志多图上传 |
+| DELETE | `/api/section-log/image/{image_id}` | 删除单张设代日志图片 |
+| GET | `/api/section-log/export` | 设代日志 Markdown 导出 |
+| POST | `/api/construction-plan/image` | 施工方案图上传 |
+| DELETE | `/api/construction-plan/image` | 施工方案图删除 |
+| GET | `/api/project-overview` | 获取工程概况文本 |
+| POST | `/api/project-overview` | 保存工程概况文本 |
 | GET | `/admin/models` | 6 模型状态 JSON |
 | GET | `/admin/models/html` | 模型管理后台页 |
 | POST | `/admin/models/reload` | 热重载全部 6 模型 |
@@ -167,9 +191,7 @@ curl -X POST http://localhost:8100/api/geo-params \
 }
 ```
 
-## 机器学习模型载入机制（关键）
-
-模型层设计为"预留 + 桩实现"，真实模型未到位也能跑通全链路。
+## 机器学习模型载入机制
 
 ### 模型目录
 
@@ -177,43 +199,44 @@ curl -X POST http://localhost:8100/api/geo-params \
 
 ```
 models/
-├── shotcrete.pkl              喷射混凝土
-├── steel_mesh.pkl            钢筋网
-├── bolt.pkl                  锚杆
-├── steel_arch.pkl            钢拱架
-├── secondary_lining.pkl      二次衬砌
-├── advanced_support.pkl      超前支护
-└── <key>.meta.json            可选，记录 version；缺失则用 pkl mtime 作版本
+├── XGBoost_0_Shotcrete_Classification_model.pkl      喷射混凝土
+├── XGBoost_1_Steel_mesh_Classification_model.pkl      钢筋网
+├── XGBoost_2_Bolt_Classification_model.pkl            锚杆
+├── XGBoost_3_Steel_arch_Classification_model.pkl      钢拱架
+├── XGBoost_4_Secondary_lining_Classification_model.pkl 二次衬砌
+└── XGBoost_5_Advanced_support_Classification_model.pkl 超前支护
 ```
 
 ### 三级加载策略
 
 每个构件独立判定：
 
-1. `.pkl` 存在且 `joblib.load` 成功 → 真实模型（`_SklearnAdapter` 包装，支持 predict 返回单值或单元素数组）
-2. `.pkl` 存在但加载抛异常 → `ALLOW_STUB_MODELS=true` 时回落到 `StubModel`，否则启动报错
-3. `.pkl` 不存在 → `ALLOW_STUB_MODELS=true` 时用 `StubModel` 占位，否则抛 `FileNotFoundError`
-
-### 桩实现
-
-`StubModel` 按输入向量求和取模输出，仅保证落在该构件码表合法区间内，**不代表工程合理性**，仅供前后端联调。
+1. `.pkl` 存在且 `joblib.load` 成功 → 真实模型（`_SklearnAdapter` 包装）
+2. `.pkl` 存在但加载抛异常 → `ALLOW_STUB_MODELS=true` 时回落到 `StubModel`
+3. `.pkl` 不存在 → `ALLOW_STUB_MODELS=true` 时用 `StubModel` 占位
 
 ### 热重载
 
-替换 `models/` 下的 `.pkl` 后，任选其一（无需重建镜像）：
+替换 `models/` 下的 `.pkl` 后，无需重建镜像：
 
 ```bash
-# 命令行
 curl -X POST http://localhost:8100/admin/models/reload
-
-# 或浏览器访问 /admin/models/html 点"重新加载模型"
 ```
 
-设 `ALLOW_STUB_MODELS=false` 后重启容器可强制使用真实模型（缺失即报错）。
+## 数据模型
 
-### 类别数推断
+8 张表（[app/core/models.py](app/core/models.py)）：
 
-各模型输出类别数取自对应码表 `codes` 的项数（如 `shotcrete.json` 有 5 个码 → n_classes=5），推理输出越界时回落到 0，避免码还原报错。
+| 表 | 说明 |
+| --- | --- |
+| `CycleIndex` | 循环索引：桩号 + 循环编号 + 工作面关联 + 时间戳 |
+| `GeoParamRecord` | 地质参数：原始 7 项 + 量化 7 码 + 掌子面/素描图片 |
+| `SupportResultRecord` | 支护结果：6 构件类别码 + 6 配置编码 + 输入向量 |
+| `WorkingFace` | 工作面：标段、施工方法、建筑限界、开工/进度桩号、进尺 |
+| `SectionLog` | 设代日志：标段 + 日期唯一，含天气/进展/检查/建议等字段 |
+| `SectionLogImage` | 设代日志图片：1:N 多图，log_id + 相对路径 + 排序号 |
+| `ConstructionPlanImage` | 施工方案图：全局单图 |
+| `ProjectOverview` | 工程概况：全局单条纯文本 |
 
 ## 配置
 
@@ -241,24 +264,23 @@ python tests/smoke_e2e.py http://localhost:8100
 ruff check .
 ```
 
-## 数据模型
+## 版本历史
 
-3 张表（[app/core/models.py](app/core/models.py)）：
-
-- `CycleIndex` —— 循环索引：桩号 + 循环编号 + 时间戳
-- `GeoParamRecord` —— 地质参数：原始 7 项 + 量化 7 码 + `edited` 标记
-- `SupportResultRecord` —— 支护结果：6 构件类别码 + 6 配置编码 + 输入向量
-
-主键逻辑：`桩号 + 循环编号`，同循环重复推送/推理采用覆盖（upsert）。
-
-## 后续迭代方向
-
-- 真实 ML 模型 drop-in 替换（仅需放入 `models/*.pkl`）
-- 用户登录与权限
-- 按桩号/时间筛选 UI
-- 模型在线训练与版本管理
-- PostgreSQL 迁移
-- CI/CD 流水线
+| 版本 | 主要变更 |
+| --- | --- |
+| V0.0.1 | 初始版本：参数接收、量化编码、模型推理、三栏工作台 |
+| V0.0.2 | 围岩地质概况文本框 + 掌子面/地质素描图片框 |
+| V0.0.3 | 真实 XGBoost 模型载入 + 开挖循环/地质参数手动新增 + 围岩级别判断 |
+| V0.0.4 | 隧道工程形象面貌界面 + 围岩支护智能推荐跳转 |
+| V0.0.5 | 形象面貌改为门户页 + 工作面纵向列表 |
+| V0.0.6 | 标段分组 + 设代日志（填报/审核/天气/进展等） |
+| V0.0.7 | 开工桩号 + 累计进尺计算 + 设代日志今日进尺联动 |
+| V0.0.8 | 设代日志日期 OK 标注 + 一日一标段一份 + 加载已填信息 |
+| V0.0.9 | 保存时间精确到秒 + 近期日志排序 + 形象图片上传 + Markdown 导出 |
+| V0.0.10 | 多工作面进尺填报 + 同日多图上传 |
+| V0.0.11 | 累计进尺计算修复 + 工作面信息与今日进尺同步 |
+| V0.0.12 | 施工方案图展示（上传/替换/删除） |
+| V0.0.13 | 施工方案图不固定随滚动 + 工程概况文本框区域 |
 
 ## 许可
 

@@ -14,6 +14,7 @@ pydantic-settings==2.6.*
 # 机器学习推理
 joblib==1.4.*
 scikit-learn==1.5.*
+xgboost==3.0.*
 
 # 测试与质量
 pytest==8.*

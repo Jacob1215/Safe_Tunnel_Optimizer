@@ -24,6 +24,7 @@ data/*.db
 data/*.db-journal
 data/*.sqlite
 data/*.sqlite-journal
+data/uploads/
 
 # 模型权重（体积大，按需取消注释）
 # models/*.pkl

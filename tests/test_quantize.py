@@ -56,8 +56,17 @@ def test_quantize_full_vector():
         special="无",               # -> 1
     )
     vec = q.quantize(geo)
-    assert vec.to_list() == [3, 2, 3, 2, 2, 2, 1]
-    assert vec.to_str() == "3,2,3,2,2,2,1"
+    assert vec.to_list() == [3, 2, 3, 2, 2, 2, 1, 1]  # 第 8 维建筑限界缺省码 1
+    assert vec.to_str() == "3,2,3,2,2,2,1,1"
+
+
+def test_clearance_quantize():
+    """建筑限界文本 -> 第 8 维整数码：纯数字取整，否则默认 1。"""
+    q = Quantizer()
+    assert q._quantize_clearance("2") == 2
+    assert q._quantize_clearance("标准限界") == 1
+    assert q._quantize_clearance("") == 1
+    assert q._quantize_clearance(None) == 1
 
 
 def test_enum_options_preserve_order():

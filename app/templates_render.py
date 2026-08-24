@@ -42,8 +42,12 @@ def render_index(request: Any, *,
                  cycle_no: int | None = None,
                  cycles: list[dict] | None = None,
                  geo_record: dict | None = None,
-                 support_record: dict | None = None) -> Any:
-    """渲染首页三栏。"""
+                 support_record: dict | None = None,
+                 current_face: Any = None) -> Any:
+    """渲染首页三栏。
+
+    V0.0.4：新增 current_face 上下文（来自 /?face=<id>），用于顶部状态栏展示当前工作面。
+    """
     ctx: dict[str, Any] = {
         "request": request,
         "system_name": "Safe_Tunnel_Optimizer",
@@ -54,12 +58,73 @@ def render_index(request: Any, *,
         "cycles": cycles or [],
         "geo_record": geo_record,
         "support_record": support_record,
+        # V0.0.3：有当前循环时中栏可手动录入围岩参数；围岩级别（Ⅰ~Ⅵ）下拉选项
+        "has_current_cycle": pile_no is not None and cycle_no is not None,
+        "rock_grade_options": ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ"],
         "enum_options": _build_enum_options(),
         "rc_bins": get_quantizer().rc_bins(),
         "components": OUTPUT_KEYS,
         "decoder_labels": {k: get_decoder().label(k) for k in OUTPUT_KEYS},
+        # V0.0.4：形象面貌页跳转后顶部状态栏显示当前工作面
+        "current_face": current_face,
     }
     return templates.TemplateResponse(request, "index.html", ctx)
+
+
+def render_faces(request: Any,
+                 faces: list[Any],
+                 cycle_counts: dict[int, int],
+                 face_recent: dict[int, list[dict]],
+                 sections: list[tuple[str, list[Any]]] | None = None,
+                 recent_logs: dict[str, list[dict]] | None = None,
+                 # V0.0.7：标段 → 工作面映射（用于设代日志表单的"对应工作面"下拉框）
+                 section_faces: dict[str, list[dict]] | None = None,
+                 # V0.0.8：标段 → 全部历史日志（"日期 OK 标注 + 加载已填信息"）
+                 all_logs: dict[str, list[dict]] | None = None,
+                 # V0.0.8：标段 → 最后保存摘要 {log_date, reporter, saved_at}
+                 last_saved: dict[str, dict] | None = None,
+                 # V0.0.12：施工方案图（全局单图）
+                 construction_plan_image: dict | None = None,
+                 # V0.0.13：工程概况文本
+                 project_overview: str = "") -> Any:
+    """V0.0.4：渲染隧道工程形象面貌页。
+
+    - faces: WorkingFace 列表
+    - cycle_counts: face_id -> 循环数
+    - face_recent: face_id -> 最近循环 list
+    - sections: V0.0.6 新增，按标段分组 [(标段名, [faces...]), ...]
+      缺省时回退为单段 ("全部", faces)，保持向后兼容。
+    - recent_logs: V0.0.6 新增，标段 -> 最近 5 条日志
+    - section_faces: V0.0.7 新增，标段 -> [{id, name, pile_no}] 工作面精简信息
+    - all_logs: V0.0.8 新增，标段 -> 全部历史日志（用于日期 OK 标注 + 加载已填信息）
+    - last_saved: V0.0.8 新增，标段 -> {log_date, reporter, saved_at}
+    """
+    if sections is None:
+        sections = [("全部", faces)]
+    return templates.TemplateResponse(
+        request,
+        "faces.html",
+        {
+            "request": request,
+            "system_name": "Safe_Tunnel_Optimizer",
+            "system_subtitle": "公路隧道支护智能设计系统",
+            "version": f"V{__version__}",
+            "faces": faces,
+            "cycle_counts": cycle_counts,
+            "face_recent": face_recent,
+            "sections": sections,
+            "recent_logs": recent_logs or {},
+            # V0.0.7
+            "section_faces": section_faces or {},
+            # V0.0.8
+            "all_logs": all_logs or {},
+            "last_saved": last_saved or {},
+            # V0.0.12
+            "construction_plan_image": construction_plan_image,
+            # V0.0.13
+            "project_overview": project_overview,
+        },
+    )
 
 
 def render_support_results(request: Any,

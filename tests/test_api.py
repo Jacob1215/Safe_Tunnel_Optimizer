@@ -45,7 +45,7 @@ def test_receive_geo_params(client):
     body = r.json()
     assert body["pile_no"] == "K35+120"
     assert body["cycle_no"] == 18
-    assert body["quantized"] == [3, 2, 3, 2, 2, 2, 1]
+    assert body["quantized"] == [3, 2, 3, 2, 2, 2, 1, 1]
 
 
 def test_receive_geo_params_validation_error(client):

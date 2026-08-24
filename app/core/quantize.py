@@ -29,13 +29,15 @@ class GeoParams:
     joint_combination: str
     groundwater_state: str
     special: str
+    # V0.0.3 新增：建筑限界（自由文本，送入模型时解析为第 8 维整数码）
+    clearance: str = ""
 
 
 @dataclass(frozen=True)
 class QuantizedVector:
-    """7 维量化向量，字段顺序与 manifest.input_vector_order 固定一致。
+    """8 维量化向量，字段顺序与 manifest.input_vector_order 固定一致。
 
-    顺序：Rc, 岩石强度, 完整程度, 结构类型, 结合程度, 地下水, 特殊。
+    顺序：Rc, 岩石强度, 完整程度, 结构类型, 结合程度, 地下水, 特殊, 建筑限界。
     模型推理与码还原均依赖此顺序，不可调整。
     """
 
@@ -46,12 +48,13 @@ class QuantizedVector:
     joint_combination: int
     groundwater: int
     special: int
+    clearance: int
 
     def to_list(self) -> list[int]:
         # 顺序即输入向量顺序，送入模型时直接用
         return [self.rc, self.rock_strength, self.integrity,
                 self.structure_type, self.joint_combination,
-                self.groundwater, self.special]
+                self.groundwater, self.special, self.clearance]
 
     def to_str(self) -> str:
         # 逗号分隔，落库 input_vector 字段，便于追溯
@@ -110,8 +113,19 @@ class Quantizer:
             return int(table.get("default_code", 1))
         return int(code)
 
+    def _quantize_clearance(self, value: str) -> int:
+        """建筑限界（自由文本）→ 整数码（第 8 维）。
+
+        纯数字文本直接取整（非负），否则回落默认码 1。
+        后续如需「文本↔码」枚举映射，可在 mappings/clearance.json 补表后改走 _quantize_enum。
+        """
+        s = (value or "").strip()
+        if s.isdigit():
+            return int(s)
+        return 1
+
     def quantize(self, params: GeoParams) -> QuantizedVector:
-        """对一组围岩参数量化，返回 7 维向量。"""
+        """对一组围岩参数量化，返回 8 维向量。"""
         return QuantizedVector(
             rc=self._quantize_rc(params.rc_mpa),
             rock_strength=self._quantize_enum("rock_strength", params.rock_strength),
@@ -120,6 +134,7 @@ class Quantizer:
             joint_combination=self._quantize_enum("joint_combination", params.joint_combination),
             groundwater=self._quantize_enum("groundwater_state", params.groundwater_state),
             special=self._quantize_enum("special", params.special),
+            clearance=self._quantize_clearance(params.clearance),
         )
 
     def enum_options(self, key: str) -> list[str]:

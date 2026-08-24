@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Form, HTTPException, Request, status
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from sqlmodel import Session, select
 
 from app.core.db import engine
@@ -16,25 +16,49 @@ from app.core.decode import get_decoder
 from app.core.inference import get_registry
 from app.core.models import CycleIndex, GeoParamRecord, SupportResultRecord
 from app.core.quantize import GeoParams, get_quantizer
+from app.core.uploads import save_upload_file
 from app.templates_render import render_support_results
 
 router = APIRouter(tags=["recommend"])
+
+
+def _merge_image_path(old_path: str | None, new_path: str | None) -> str | None:
+    """表单未重传图片 → 保留旧值；重传（包括空 → 新传/新图替换/ 但 None 和 '' 在这里永远对应 未选文件）。
+
+    当前仅当“用户选了文件并成功落盘”才会返回非 None。因此 new_path=None 一律按“不替换”处理。
+    若以后要支持“清空图片”，可加显式字段再走这里扩展。
+    """
+    if new_path is not None:
+        return new_path
+    return old_path  # 旧值可能是 None（原本就没上传），也合法
 
 
 def _save_geo_edit(pile_no: str, cycle_no: int,
                    rc_mpa: float, rock_strength: str, integrity: str,
                    structure_type: str, joint_combination: str,
                    groundwater_state: str, special: str,
+                   rock_grade: str | None,
+                   clearance: str | None,
                    geo_overview: str | None,
+                   face_image_path: str | None,
+                   sketch_image_path: str | None,
                    session: Session) -> GeoParamRecord:
     """将中栏编辑后的参数写回地质参数表（标记 edited=True）。
 
     若该桩号+循环无原记录，则按编辑值新建一条。
-    geo_overview 为 V0.0.2 新增的自由文本概况，允许为 None/空串。
+    - rock_grade: V0.0.3 新增围岩级别（Ⅰ~Ⅵ），允许为 None/空串
+    - clearance: V0.0.3 新增建筑限界（自由文本），允许为 None/空串
+    - geo_overview: V0.0.2 新增的自由文本概况，允许为 None/空串
+    - face_image_path / sketch_image_path: V0.0.2 新增的已落盘文件名（相对 UPLOAD_DIR），
+      None 表示本次提交**未替换图片**；_merge_image_path 已在调用方完成新旧合并。
     """
     # 空串转 None，避免 DB 里"空串 vs NULL"两态分化（页面回填时再统一判空即可）
     if geo_overview is not None and geo_overview.strip() == "":
         geo_overview = None
+    if rock_grade is not None and rock_grade.strip() == "":
+        rock_grade = None
+    if clearance is not None and clearance.strip() == "":
+        clearance = None
 
     record = session.exec(
         select(GeoParamRecord).where(
@@ -51,10 +75,14 @@ def _save_geo_edit(pile_no: str, cycle_no: int,
             integrity=integrity, structure_type=structure_type,
             joint_combination=joint_combination,
             groundwater_state=groundwater_state, special=special,
-            geo_overview=geo_overview,  # V0.0.2
+            rock_grade=rock_grade,
+            clearance=clearance,
+            geo_overview=geo_overview,
+            face_image_path=face_image_path,
+            sketch_image_path=sketch_image_path,
             code_rc=0, code_rock_strength=0, code_integrity=0,
             code_structure_type=0, code_joint_combination=0,
-            code_groundwater=0, code_special=0,
+            code_groundwater=0, code_special=0, code_clearance=0,
             edited=True,
         )
         session.add(record)
@@ -66,7 +94,12 @@ def _save_geo_edit(pile_no: str, cycle_no: int,
         record.joint_combination = joint_combination
         record.groundwater_state = groundwater_state
         record.special = special
-        record.geo_overview = geo_overview  # V0.0.2
+        record.rock_grade = rock_grade
+        record.clearance = clearance
+        record.geo_overview = geo_overview
+        # 本次若没重传文件，保持旧路径
+        record.face_image_path = _merge_image_path(record.face_image_path, face_image_path)
+        record.sketch_image_path = _merge_image_path(record.sketch_image_path, sketch_image_path)
         record.edited = True
 
     # 同步建/更新循环索引
@@ -85,18 +118,31 @@ def _save_geo_edit(pile_no: str, cycle_no: int,
 
 
 @router.post("/recommend")
-def recommend(request: Request,
-              pile_no: str = Form(...),
-              cycle_no: int = Form(..., ge=1),
-              geo_overview: str | None = Form(default=None),  # V0.0.2 概况可选
-              rc_mpa: float = Form(..., alias="Rc_Mpa"),
-              rock_strength: str = Form(...),
-              integrity: str = Form(...),
-              structure_type: str = Form(...),
-              joint_combination: str = Form(...),
-              groundwater_state: str = Form(...),
-              special: str = Form(...)):
-    """触发推理，返回右栏 HTML 片段（HTMX 替换右栏）。"""
+async def recommend(request: Request,
+                    pile_no: str = Form(...),
+                    cycle_no: int = Form(..., ge=1),
+                    geo_overview: str | None = Form(default=None),
+                    # V0.0.3：围岩级别（Ⅰ~Ⅵ，人工下拉）与建筑限界（自由文本）
+                    rock_grade: str | None = Form(default=None),
+                    clearance: str | None = Form(default=None),
+                    # V0.0.2：两张可选上传图片（掌子面/地质素描）。模板 enctype=multipart/form-data。
+                    face_image: UploadFile | None = File(default=None),
+                    sketch_image: UploadFile | None = File(default=None),
+                    rc_mpa: float = Form(..., alias="Rc_Mpa"),
+                    rock_strength: str = Form(...),
+                    integrity: str = Form(...),
+                    structure_type: str = Form(...),
+                    joint_combination: str = Form(...),
+                    groundwater_state: str = Form(...),
+                    special: str = Form(...)):
+    """触发推理，返回右栏 HTML 片段（HTMX 替换右栏）。
+
+    V0.0.2：表单提交类型改为 multipart（带两张图片）。
+    """
+    # 图片落盘放在事务外：磁盘 I/O 不要跟 DB 事务耦合，也避免超时
+    face_rel = await save_upload_file(pile_no, cycle_no, "face", face_image)
+    sketch_rel = await save_upload_file(pile_no, cycle_no, "sketch", sketch_image)
+
     geo = GeoParams(
         rc_mpa=rc_mpa,
         rock_strength=rock_strength,
@@ -105,6 +151,7 @@ def recommend(request: Request,
         joint_combination=joint_combination,
         groundwater_state=groundwater_state,
         special=special,
+        clearance=clearance or "",
     )
     q = get_quantizer().quantize(geo)
     vec = q.to_list()
@@ -126,7 +173,11 @@ def recommend(request: Request,
             integrity=integrity, structure_type=structure_type,
             joint_combination=joint_combination,
             groundwater_state=groundwater_state, special=special,
+            rock_grade=rock_grade,
+            clearance=clearance,
             geo_overview=geo_overview,
+            face_image_path=face_rel,
+            sketch_image_path=sketch_rel,
             session=session,
         )
 
@@ -138,6 +189,7 @@ def recommend(request: Request,
         rec.code_joint_combination = q.joint_combination
         rec.code_groundwater = q.groundwater
         rec.code_special = q.special
+        rec.code_clearance = q.clearance
 
         # 覆盖同循环的支护结果
         existing = session.exec(

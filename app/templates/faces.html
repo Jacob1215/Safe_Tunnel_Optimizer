@@ -1,0 +1,997 @@
+{% extends "base.html" %}
+
+{% block title %}隧道工程形象面貌 · {{ system_name }}{% endblock %}
+
+{% block content %}
+<style id="critical-faces">
+    /* V0.0.7 BUG FIX：base.html body { h-screen overflow-hidden } 导致页面无法滚动；
+       设代日志表单展开后超出视口的部分被截断无法往下拉。
+       修复：把 .faces-shell 限定为视口高度（flex 列布局），中间区域 overflow-y: auto
+       形成"顶栏 + 滚动主体 + 底部固定操作栏"的常规模式。 */
+    .faces-shell { height: 100vh; display: flex; flex-direction: column; background: var(--sto-background); overflow: hidden; }
+    .face-scroll { flex: 1; overflow-y: auto; min-height: 0; }
+    .face-table-wrap {
+        background: var(--sto-card); border: 1px solid var(--sto-border);
+        border-radius: var(--sto-radius-lg); overflow: hidden;
+        box-shadow: var(--sto-shadow-1);
+    }
+    .face-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+    .face-table thead th {
+        background: var(--sto-surface-blue-light);
+        color: var(--sto-muted-foreground);
+        font-weight: 500; font-size: 11px;
+        text-align: left; padding: 10px 16px;
+        border-bottom: 1px solid var(--sto-border);
+        white-space: nowrap; letter-spacing: 0.02em;
+    }
+    .face-table tbody tr {
+        cursor: pointer; transition: background-color .12s;
+        border-bottom: 1px solid var(--sto-border);
+    }
+    .face-table tbody tr:last-child { border-bottom: 0; }
+    .face-table tbody tr:hover { background: var(--sto-surface-blue-light); }
+    .face-table tbody tr.is-selected {
+        background: var(--sto-surface-blue-light);
+        box-shadow: inset 3px 0 0 var(--sto-primary);
+    }
+    .face-table tbody td { padding: 12px 16px; vertical-align: middle; }
+    .face-table .col-radio { width: 36px; }
+    .face-table .col-num { width: 80px; text-align: right; color: var(--sto-foreground); }
+    .face-table input[type=radio] {
+        width: 16px; height: 16px; accent-color: var(--sto-primary);
+        cursor: pointer;
+    }
+    .face-name { display: flex; align-items: center; gap: 8px; }
+    .face-name .face-name-text { font-weight: 600; color: var(--sto-foreground); }
+    .face-name .face-name-id { font-size: 10px; color: var(--sto-muted-foreground); }
+
+    /* V0.0.6：标段分组块 */
+    .section-block { margin-bottom: 18px; }
+    .section-header {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 4px 2px 8px 2px;
+    }
+    .section-badge {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 4px 10px; border-radius: 6px;
+        background: var(--sto-surface-blue-light);
+        border: 1px solid var(--sto-border);
+        color: var(--sto-primary);
+        font-size: 12px; font-weight: 600;
+    }
+    .section-actions { display: flex; gap: 6px; }
+    .btn-section {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 5px 10px; border-radius: 6px;
+        font-size: 11px; font-weight: 500;
+        background: var(--sto-card);
+        border: 1px solid var(--sto-border);
+        color: var(--sto-foreground);
+        cursor: pointer; transition: all .12s;
+    }
+    .btn-section:hover { background: var(--sto-surface-blue-light); border-color: var(--sto-primary); color: var(--sto-primary); }
+    .btn-section.btn-primary { background: var(--sto-primary); color: #fff; border-color: var(--sto-primary); }
+    .btn-section.btn-primary:hover { background: var(--sto-primary-dark); }
+
+    /* V0.0.6：编辑模式样式 */
+    .face-table tbody tr.is-editing { background: var(--sto-surface-blue-light); cursor: default; }
+    .face-table .edit-input {
+        width: 100%; padding: 4px 8px; font-size: 12px;
+        border: 1px solid var(--sto-border); border-radius: 4px;
+        background: var(--sto-background); color: var(--sto-foreground);
+    }
+    .face-table .edit-input:focus { outline: 2px solid var(--sto-primary); outline-offset: -1px; }
+    .face-table .read-mode { display: block; }
+    .face-table .edit-mode { display: none; }
+    .face-table tr.is-editing .read-mode { display: none; }
+    .face-table tr.is-editing .edit-mode { display: block; }
+    .face-table tr.is-editing { cursor: default; }
+    .face-table tr.is-editing input[type=radio] { display: none; }
+
+    /* V0.0.6：设代日志表单（默认隐藏） */
+    .log-form-wrap { display: none; margin-top: 10px; padding: 16px; background: var(--sto-surface-blue-light); border: 1px solid var(--sto-border); border-radius: 8px; }
+    .log-form-wrap.is-open { display: block; }
+    .log-form-wrap .field-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    .log-form-wrap .field { display: flex; flex-direction: column; gap: 4px; }
+    .log-form-wrap .field label { font-size: 11px; color: var(--sto-muted-foreground); font-weight: 500; }
+    .log-form-wrap .field input, .log-form-wrap .field textarea {
+        width: 100%; padding: 6px 10px; font-size: 12px;
+        border: 1px solid var(--sto-border); border-radius: 5px;
+        background: var(--sto-card); color: var(--sto-foreground);
+    }
+    .log-form-wrap .field textarea { resize: vertical; min-height: 60px; font-family: inherit; }
+    .log-form-wrap .log-section-title {
+        font-size: 12px; font-weight: 600; color: var(--sto-foreground);
+        margin: 12px 0 4px 0; padding-left: 4px;
+        border-left: 3px solid var(--sto-primary);
+    }
+    .log-form-wrap .log-status { margin-top: 10px; min-height: 18px; }
+    .log-form-wrap .log-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+    .footer-action-bar {
+        position: sticky; bottom: 0; z-index: 20;
+        background: var(--sto-card); border-top: 1px solid var(--sto-border);
+        box-shadow: 0 -4px 16px -8px rgba(15,23,42,.18);
+        padding: 14px 24px;
+        display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .footer-action-bar .hint { color: var(--sto-muted-foreground); font-size: 13px; }
+    .footer-action-bar .hint strong { color: var(--sto-primary); }
+    .btn-recommend[disabled] { opacity: .5; cursor: not-allowed; }
+
+    /* V0.0.6 BUG FIX：标段"设代日志"按钮在表单打开时高亮为主操作 */
+    .btn-section[data-action="log"].is-active {
+        background: var(--sto-primary); color: #fff; border-color: var(--sto-primary);
+    }
+
+    /* V0.0.6 BUG FIX：历史日志列表 */
+    .log-history {
+        margin-top: 12px; background: var(--sto-card);
+        border: 1px solid var(--sto-border); border-radius: 6px;
+        overflow: hidden;
+    }
+    .log-history-title {
+        background: var(--sto-surface-blue-light);
+        padding: 6px 12px; font-size: 11px; font-weight: 600;
+        color: var(--sto-foreground);
+        border-bottom: 1px solid var(--sto-border);
+        display: flex; align-items: center; gap: 6px;
+    }
+    .log-history-list { max-height: 200px; overflow-y: auto; }
+    .log-history-item {
+        padding: 8px 12px; font-size: 12px; border-bottom: 1px solid var(--sto-border);
+        display: grid; grid-template-columns: 100px 1fr; gap: 8px;
+    }
+    .log-history-item:last-child { border-bottom: 0; }
+    .log-history-item .lh-date { font-family: monospace; color: var(--sto-primary); font-weight: 600; }
+    .log-history-item .lh-meta { color: var(--sto-muted-foreground); font-size: 11px; }
+
+    /* V0.0.8：已保存日期的 OK 标记 + "最后保存"提示 */
+    .saved-dates-row {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+        margin: 6px 0 10px 0; padding: 8px 10px;
+        background: var(--sto-card); border: 1px solid var(--sto-border); border-radius: 6px;
+        font-size: 12px;
+    }
+    .saved-dates-row .sd-label { color: var(--sto-muted-foreground); font-weight: 500; }
+    .saved-dates-row .sd-chip {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 2px 8px; border-radius: 999px;
+        background: var(--sto-surface-blue-light);
+        border: 1px solid var(--sto-primary);
+        color: var(--sto-primary);
+        font-family: monospace; font-size: 11px;
+        cursor: pointer; transition: all .12s;
+    }
+    .saved-dates-row .sd-chip:hover {
+        background: var(--sto-primary); color: #fff;
+    }
+    .saved-dates-row .sd-chip .sd-ok { font-weight: 700; }
+    .saved-dates-row .sd-empty { color: var(--sto-muted-foreground); font-style: italic; }
+    .last-saved-badge {
+        display: inline-flex; align-items: center; gap: 4px;
+        margin-left: auto; padding: 2px 8px; border-radius: 4px;
+        background: rgba(16,185,129,.1); color: #047857;
+        font-size: 11px; font-weight: 500;
+    }
+    .log-history-empty { padding: 12px; text-align: center; color: var(--sto-muted-foreground); font-size: 12px; }
+
+    /* V0.0.9：设代日志形象图片预览 + 上传 */
+    .log-image-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+    .log-image-preview {
+        max-width: 160px; max-height: 100px; border-radius: 6px;
+        border: 1px solid var(--sto-border); background: var(--sto-card);
+        object-fit: cover;
+    }
+    .log-image-empty {
+        width: 160px; height: 100px; border-radius: 6px;
+        border: 1px dashed var(--sto-border);
+        display: flex; align-items: center; justify-content: center;
+        gap: 6px; color: var(--sto-muted-foreground); font-size: 12px;
+    }
+    .log-image-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .log-image-status { font-size: 11px; }
+
+    /* V0.0.11：多图缩略图网格（同一日支持多张） */
+    .log-image-grid {
+        display: flex; flex-wrap: wrap; gap: 8px;
+        align-items: flex-start;
+    }
+    .log-image-thumb {
+        position: relative; display: inline-block;
+    }
+    .log-image-thumb img.log-image-preview {
+        display: block;
+        max-width: 100px; max-height: 80px;
+    }
+    .log-image-delete {
+        position: absolute; top: -6px; right: -6px;
+        width: 20px; height: 20px; line-height: 16px; padding: 0;
+        border: none; border-radius: 50%;
+        background: rgba(220, 38, 38, 0.9); color: #fff;
+        font-size: 14px; font-weight: bold; cursor: pointer;
+        display: none;
+    }
+    .log-image-thumb:hover .log-image-delete { display: block; }
+
+    /* V0.0.10：每标段各工作面的"今日进尺 + 桩号"填报表（每个工作面一行） */
+    .face-progress-table { display: grid; gap: 4px; margin-bottom: 10px; }
+    .face-progress-header {
+        display: grid; grid-template-columns: 2fr 1fr 1.2fr; gap: 8px;
+        padding: 6px 8px; font-size: 11px; font-weight: 600;
+        color: var(--sto-muted-foreground); border-bottom: 1px solid var(--sto-border);
+    }
+    .face-progress-row {
+        display: grid; grid-template-columns: 2fr 1fr 1.2fr; gap: 8px;
+        align-items: center; padding: 6px 8px;
+        background: var(--sto-card); border: 1px solid var(--sto-border); border-radius: 6px;
+    }
+    .face-progress-name { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
+    .face-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sto-primary); display: inline-block; }
+    .face-progress-cell input {
+        width: 100%; padding: 4px 6px; font-size: 13px;
+        border: 1px solid var(--sto-border); border-radius: 4px; background: var(--sto-background);
+        color: var(--sto-foreground);
+    }
+</style>
+
+<div class="faces-shell">
+    {# ===== 顶栏 ===== #}
+    <header class="bg-card border-b border-border px-6 py-3 flex items-center justify-between gap-4"
+            style="box-shadow: var(--sto-shadow-1);">
+        <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-lg bg-primary text-primary-foreground inline-flex items-center justify-center">
+                <i data-lucide="layout-grid" class="w-5 h-5"></i>
+            </div>
+            <div>
+                <h1 class="text-base font-semibold text-foreground">{{ system_name }}</h1>
+                <p class="text-xs text-muted-foreground">{{ system_subtitle }} · {{ version }} · 隧道工程形象面貌</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <a href="/workbench" target="_blank"
+               class="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted">
+                <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                返回 STO 工作台
+            </a>
+        </div>
+    </header>
+
+    {# ===== 标段分组 + 工作面列表（V0.0.6） ===== #}
+    {# V0.0.8 BUG FIX：外层必须是 <div> 而非 <form>。
+       1) 之前外层 <form action="/workbench" method="get"> 让"围岩支护智能推荐"按钮 type="submit"
+          在用户没真正点击时（任何 form 内部交互 + HTMX 表单 submit）都可能被误触发；
+       2) 外层 <form> 还会拦截内部 .sd-chip / 文本框的点击事件（特别是 input 在 <form> 中
+          行为：回车提交），导致 OK chip 的 click 看似"点了但没反应"；
+       3) "围岩支护智能推荐"按钮已改成 type="button" + onclick JS 跳转（见下方 L501 附近）。 #}
+    <div id="face-selector" class="flex-1 flex flex-col" style="min-height: 0;">
+        <div class="px-6 py-3 flex-1 face-scroll">
+
+            {# ===== V0.0.13：工程概况说明区域（纯文本框，在滚动区内，随页面上移） ===== #}
+            <div class="pt-2">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-sm font-medium text-foreground">工程概况</span>
+                    <button type="button" class="btn-section"
+                            onclick="var t=document.getElementById('overview-textarea'); var fd=new FormData(); fd.append('content', t.value); fetch('/api/project-overview',{method:'POST',body:fd}).then(function(r){ if(r.ok) location.reload(); else r.text().then(function(t){ alert('保存失败：'+t); }); }).catch(function(e){ alert('网络错误：'+e); });">
+                        <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                        保存工程概况
+                    </button>
+                </div>
+                <textarea id="overview-textarea"
+                          style="width: 100%; min-height: 80px; padding: 10px 12px; font-size: 13px; line-height: 1.6; border: 1px solid var(--sto-border); border-radius: var(--sto-radius-lg); background: var(--sto-card); color: var(--sto-foreground); resize: vertical; outline: none;"
+                          placeholder="请输入工程概况信息，如：隧道名称、起止桩号、隧道长度、断面形式、施工方法等基本信息...">{{ project_overview }}</textarea>
+            </div>
+
+            {# ===== V0.0.12：施工方案图展示（在滚动区内，随页面上移） ===== #}
+            <div class="pt-4">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-sm font-medium text-foreground">施工方案图</span>
+                    <div class="flex gap-2">
+                        <input type="file" accept="image/*" id="plan-image-input" class="hidden"
+                               onchange="var f=this.files[0]; if(!f) return; var fd=new FormData(); fd.append('image', f); fetch('/api/construction-plan/image',{method:'POST',body:fd}).then(function(r){ if(r.ok) location.reload(); else r.text().then(function(t){ alert('上传失败：'+t); }); }).catch(function(e){ alert('网络错误：'+e); });">
+                        <button type="button" class="btn-section"
+                                onclick="document.getElementById('plan-image-input').click();">
+                            <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+                            {% if construction_plan_image %}替换图片{% else %}上传图片{% endif %}
+                        </button>
+                        {% if construction_plan_image %}
+                        <button type="button" class="btn-section"
+                                onclick="if(confirm('确认删除施工方案图？')){ fetch('/api/construction-plan/image',{method:'DELETE'}).then(function(r){ if(r.ok) location.reload(); }); }">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            删除
+                        </button>
+                        {% endif %}
+                    </div>
+                </div>
+                {% if construction_plan_image %}
+                <div style="border: 1px solid var(--sto-border); border-radius: var(--sto-radius-lg); overflow: hidden; box-shadow: var(--sto-shadow-1);">
+                    <img src="{{ construction_plan_image.url }}" alt="施工方案图" style="max-width: 100%; height: auto; width: auto; display: block; margin: 0 auto;">
+                </div>
+                {% else %}
+                <div style="border: 2px dashed var(--sto-border); border-radius: var(--sto-radius-lg); padding: 48px 24px; text-align: center; color: var(--sto-muted-foreground); background: var(--sto-card);">
+                    <i data-lucide="image" class="w-8 h-8" style="margin: 0 auto 8px;"></i>
+                    <div class="text-sm">暂无施工方案图，请点击上方"上传图片"</div>
+                </div>
+                {% endif %}
+            </div>
+
+            {% for section_name, items in sections %}
+            <div class="section-block" data-section="{{ section_name }}">
+                <div class="section-header">
+                    <span class="section-badge">
+                        <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+                        {{ section_name }}
+                    </span>
+                    <span class="text-xs text-muted-foreground">{{ items|length }} 个工作面</span>
+                </div>
+
+                <div class="face-table-wrap">
+                    <table class="face-table" id="face-table-{{ loop.index }}">
+                        <thead>
+                            <tr>
+                                <th class="col-radio"></th>
+                                <th>工作面名称</th>
+                                <th>施工方法</th>
+                                <th>建筑限界</th>
+                                <th>开工桩号</th>
+                                <th>事实进度桩号</th>
+                                <th class="col-num">今日进尺 (m)</th>
+                                <th class="col-num">累计进尺 (m)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for f in items %}
+                            <tr class="face-row" data-face-id="{{ f.id }}" data-face-name="{{ f.name }}">
+                                <td class="col-radio">
+                                    <input type="radio" name="face" value="{{ f.id }}">
+                                </td>
+                                <td>
+                                    <div class="face-name">
+                                        <i data-lucide="mountain" class="w-4 h-4 text-primary"></i>
+                                        <div>
+                                            <span class="read-mode">
+                                                <div class="face-name-text">{{ f.name }}</div>
+                                                <div class="face-name-id">工作面 #{{ f.id }}</div>
+                                            </span>
+                                            <span class="edit-mode">
+                                                <input class="edit-input" name="name" value="{{ f.name }}" required>
+                                            </span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="text-muted-foreground">
+                                    <span class="read-mode">{{ f.construction_method }}</span>
+                                    <span class="edit-mode">
+                                        <input class="edit-input" name="construction_method" value="{{ f.construction_method }}" required>
+                                    </span>
+                                </td>
+                                <td class="font-mono text-foreground">
+                                    <span class="read-mode">{{ f.clearance }}</span>
+                                    <span class="edit-mode">
+                                        <input class="edit-input" name="clearance" value="{{ f.clearance }}" required>
+                                    </span>
+                                </td>
+                                {# V0.0.7：开工桩号 #}
+                                <td class="font-mono text-foreground">
+                                    <span class="read-mode">{{ f.start_pile_no or '—' }}</span>
+                                    <span class="edit-mode">
+                                        <input class="edit-input" name="start_pile_no" value="{{ f.start_pile_no or '' }}" placeholder="如 K35+000">
+                                    </span>
+                                </td>
+                                <td class="font-mono text-foreground">
+                                    <span class="read-mode">{{ f.current_pile_no }}</span>
+                                    <span class="edit-mode">
+                                        <input class="edit-input" name="current_pile_no" value="{{ f.current_pile_no }}" required>
+                                    </span>
+                                </td>
+                                <td class="font-mono col-num">
+                                    <span class="read-mode">{{ '%.1f'|format(f.today_progress) }}</span>
+                                    <span class="edit-mode">
+                                        <input class="edit-input" type="number" step="0.1" name="today_progress" value="{{ f.today_progress }}" required>
+                                    </span>
+                                </td>
+                                {# V0.0.7：累计进尺改为只读（按公式自动计算） #}
+                                <td class="font-mono col-num text-muted-foreground" title="按 |事实进度桩号 - 开工桩号| 自动计算">
+                                    <span class="read-mode">{{ '%.1f'|format(f.cumulative_progress) }}</span>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                {# 标段操作按钮：编辑 / 设代日志（用 data-action 标记，JS 不再依赖 .toString） #}
+                <div class="section-actions mt-2" style="padding-left: 2px;">
+                    <button type="button" class="btn-section" data-action="edit">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                        <span class="btn-edit-label">编辑</span>
+                    </button>
+                    <button type="button" class="btn-section" data-action="log"
+                            onclick="window.toggleLogForm('log-form-{{ loop.index }}', this)">
+                        <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                        设代日志
+                    </button>
+                    <button type="button" class="btn-section btn-primary" data-action="save" style="display: none;">
+                        <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                        保存编辑
+                    </button>
+                    <button type="button" class="btn-section" data-action="cancel" style="display: none;">
+                        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                        取消
+                    </button>
+                    <span class="section-save-status text-xs ml-2"></span>
+                </div>
+
+                {# 设代日志表单（默认折叠） #}
+                {# V0.0.7 BUG FIX：原表单 <form hx-post=...> 嵌套在外层 <form id="face-selector"> 里，
+                   浏览器忽略内层表单，把内层 submit 按钮当作外层表单按钮 —— 点击"保存设代日志"实际
+                   触发了外层表单的 GET 提交到 /workbench（围岩支护智能推荐页面），同时内层 save 逻辑
+                   从未执行，所以今日进尺未被计算。
+                   修复：去掉内层 form 的 hx-* 属性（避免无效嵌套），把"保存"按钮改为 type="button"，
+                   由按钮自身的 hx-post/hx-include 触发 HTMX 请求；外层表单完全不被触发。 #}
+                <div class="log-form-wrap" id="log-form-{{ loop.index }}">
+                    <form id="section-log-form-{{ loop.index }}">
+                        <input type="hidden" name="section" value="{{ section_name }}">
+
+                        {# V0.0.8：已保存日期 OK 标注 + 最后保存的日期和人员
+                           - 列出该标段所有已保存日志日期（点击即把 log_date 填到下方日期框并触发加载）
+                           - 右侧"最后保存"徽标显示最新一条的日期 / 填报人 #}
+                        <div class="saved-dates-row" data-section="{{ section_name }}" data-form-index="{{ loop.index }}">
+                            <span class="sd-label">已保存日期：</span>
+                            {% set sec_all_logs = (all_logs or {}).get(section_name, []) %}
+                            {% if sec_all_logs %}
+                                {% for lg in sec_all_logs[:10] %}
+                                    <span class="sd-chip"
+                                          data-date="{{ lg.log_date }}"
+                                          title="点击加载 {{ lg.log_date }} 的日志（填报：{{ lg.reporter or '—' }}）">
+                                        <span class="sd-ok">OK</span> {{ lg.log_date }}
+                                    </span>
+                                {% endfor %}
+                                {% if sec_all_logs|length > 10 %}
+                                    <span class="sd-empty">…等共 {{ sec_all_logs|length }} 条</span>
+                                {% endif %}
+                            {% else %}
+                                <span class="sd-empty">暂无（每天限一份，可修改）</span>
+                            {% endif %}
+                            {% set sec_last = (last_saved or {}).get(section_name) %}
+                            {% if sec_last %}
+                                <span class="last-saved-badge" title="最后保存时间：{{ sec_last.saved_at }} · 审核人：{{ sec_last.reviewer }}">
+                                    <i data-lucide="check-circle" class="w-3 h-3"></i>
+                                    最后保存：{{ sec_last.saved_at }} · 填报人 {{ sec_last.reporter }} · 审核人 {{ sec_last.reviewer }}
+                                </span>
+                            {% endif %}
+                        </div>
+
+                        <div class="field-row">
+                            <div class="field">
+                                <label>日期 *</label>
+                                <input type="date" name="log_date" id="log-date-{{ loop.index }}" required value="{{ '' }}">
+                            </div>
+                            <div class="field">
+                                <label>填报人</label>
+                                <input type="text" name="reporter" id="log-reporter-{{ loop.index }}" placeholder="姓名">
+                            </div>
+                            <div class="field">
+                                <label>审核人</label>
+                                <input type="text" name="reviewer" id="log-reviewer-{{ loop.index }}" placeholder="姓名">
+                            </div>
+                        </div>
+
+                        {# V0.0.10：每个工作面一行"今日进尺 + 新事实进度桩号"填报框。
+                           - 标段下有几个工作面就渲染几行（按 section_faces 循环）
+                           - 字段命名：face_progress_<fid> / face_pile_<fid>
+                           - 提交时后端按 face_id 逐个独立更新对应工作面
+                           - 去掉 V0.0.7 的"对应工作面"单选下拉（旧版只能选 1 个，无法满足多工作面独立填报） #}
+                        <div class="log-section-title" style="margin-top: 14px;">各工作面今日进尺填报</div>
+                        {% set sec_faces_v10 = (section_faces or {}).get(section_name, []) %}
+                        {% if sec_faces_v10 %}
+                            <div class="face-progress-table">
+                                <div class="face-progress-header">
+                                    <div>工作面</div>
+                                    <div>今日进尺 (m)</div>
+                                    <div>新事实进度桩号</div>
+                                </div>
+                                {% for sf in sec_faces_v10 %}
+                                <div class="face-progress-row" data-fid="{{ sf.id }}">
+                                    <div class="face-progress-name">
+                                        <span class="face-dot"></span>
+                                        {{ sf.name }}
+                                        <span class="text-xs text-muted-foreground">
+                                            ({{ sf.pile_no or '—' }})
+                                        </span>
+                                    </div>
+                                    <div class="face-progress-cell">
+                                        <input type="number" step="0.1" min="0"
+                                               name="face_progress_{{ sf.id }}"
+                                               id="face-progress-{{ loop.index }}-{{ sf.id }}"
+                                               value="{{ sf.today_progress if sf.today_progress is number else (sf.today_progress or '') }}"
+                                               placeholder="如 3.6">
+                                    </div>
+                                    <div class="face-progress-cell">
+                                        <input type="text"
+                                               name="face_pile_{{ sf.id }}"
+                                               id="face-pile-{{ loop.index }}-{{ sf.id }}"
+                                               value="{{ sf.actual_pile_no or '' }}"
+                                               placeholder="如 K35+124">
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            <div class="log-history-empty">该标段暂无工作面</div>
+                        {% endif %}
+
+                        <div class="log-section-title">1、天气情况</div>
+                        <div class="field"><textarea name="weather" id="log-weather-{{ loop.index }}" rows="2" placeholder=""></textarea></div>
+
+                        <div class="log-section-title">2、工程进展简况</div>
+                        <div class="field"><textarea name="progress_summary" id="log-progress-{{ loop.index }}" rows="3" placeholder="本日/本周工程进展"></textarea></div>
+
+                        <div class="log-section-title">3.1 现场检查</div>
+                        <div class="field"><textarea name="site_inspection" id="log-insp-{{ loop.index }}" rows="2"></textarea></div>
+
+                        <div class="log-section-title">3.2 现场验收</div>
+                        <div class="field"><textarea name="site_acceptance" id="log-acc-{{ loop.index }}" rows="2"></textarea></div>
+
+                        <div class="log-section-title">3.3 地质现场编录及预报</div>
+                        <div class="field"><textarea name="geological_logging" id="log-geo-{{ loop.index }}" rows="3"></textarea></div>
+
+                        <div class="log-section-title">3.4 设计文件编制</div>
+                        <div class="field"><textarea name="design_doc" id="log-design-{{ loop.index }}" rows="2"></textarea></div>
+
+                        <div class="log-section-title">4、会议情况</div>
+                        <div class="field"><textarea name="meetings" id="log-meet-{{ loop.index }}" rows="2"></textarea></div>
+
+                        <div class="log-section-title">5、质量安全问题及处理</div>
+                        <div class="field"><textarea name="quality_safety" id="log-qs-{{ loop.index }}" rows="2"></textarea></div>
+
+                        <div class="log-section-title">7、其他情况</div>
+                        <div class="field"><textarea name="others" id="log-others-{{ loop.index }}" rows="2"></textarea></div>
+
+                        <div class="log-section-title">8、设代建议</div>
+                        <div class="field"><textarea name="suggestions" id="log-sugg-{{ loop.index }}" rows="2"></textarea></div>
+
+                        {# V0.0.9：形象图片上传 + 当前已上传图片预览。
+                           - 上传目标：当前标段的"最近一份已保存日志"（即 saved-dates-row 的最新 OK 日期对应的 log id）
+                           - 由于上传是 multipart，且 save_section_log 已是 multipart 路径，
+                             这里用一个独立的小表单避免与日志主表单冲突。 #}
+                        {% set sec_all_logs = (all_logs or {}).get(section_name, []) %}
+                        {% set latest_log = sec_all_logs[0] if sec_all_logs else None %}
+                        <div class="log-section-title" style="margin-top: 14px;">9、形象图片</div>
+                        <div class="log-image-row" id="log-image-row-{{ loop.index }}"
+                             data-section="{{ section_name }}"
+                             data-latest-log-id="{{ latest_log.id if latest_log else '' }}">
+                            {# V0.0.11：多图缩略图网格（替换 V0.0.9 的单图预览）。
+                               latest_log.images 是后端 _serialize_log 返回的 [{id, url}, ...] 列表。
+                               初始按 latest_log 渲染；切 OK chip 时由 loadExistingSectionLog JS 重渲染。 #}
+                            <div class="log-image-grid" id="log-image-grid-{{ loop.index }}">
+                                {% if latest_log and latest_log.images %}
+                                    {% for im in latest_log.images %}
+                                    <div class="log-image-thumb" data-image-id="{{ im.id }}">
+                                        <a href="{{ im.url }}" target="_blank" title="点击查看原图">
+                                            <img src="{{ im.url }}" alt="形象图片" class="log-image-preview">
+                                        </a>
+                                        <button type="button" class="log-image-delete"
+                                                onclick="var row=this.closest('.log-image-row'); var idx=row?row.id.replace('log-image-row-',''):''; window.deleteLogImage(idx, '{{ im.id }}', this);"
+                                                title="删除这张图片">×</button>
+                                    </div>
+                                    {% endfor %}
+                                {% endif %}
+                            </div>
+                            <div class="log-image-empty" id="log-image-empty-{{ loop.index }}"
+                                 {% if latest_log and latest_log.images %}style="display:none"{% endif %}>
+                                <i data-lucide="image" class="w-4 h-4"></i> 暂无形象图片
+                            </div>
+                            <div class="log-image-actions">
+                                <input type="file" accept="image/*" multiple
+                                       id="log-image-input-{{ loop.index }}" class="hidden">
+                                <button type="button" class="btn-section"
+                                        onclick="document.getElementById('log-image-input-{{ loop.index }}').click();">
+                                    <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+                                    上传形象图片（可多选）
+                                </button>
+                                <span class="log-image-status" id="log-image-status-{{ loop.index }}"></span>
+                                <span class="text-xs text-muted-foreground">
+                                    {% if latest_log %}（已选 {{ latest_log.images|length if latest_log.images else 0 }} 张；同一天可上传多张）{% else %}（请先保存设代日志再上传）{% endif %}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="log-actions">
+                            {# V0.0.7 BUG FIX：type="button" 防止触发任何表单提交；HTMX 直接发请求。
+                               onclick 校验 required 字段（因为 type=button 不再触发 form 自带的 reportValidity）。 #}
+                            <button type="button" class="btn-section btn-primary"
+                                    hx-post="/api/section-log"
+                                    hx-include="#section-log-form-{{ loop.index }}"
+                                    hx-target="#log-status-{{ loop.index }}"
+                                    hx-swap="innerHTML"
+                                    onclick="var f=document.getElementById('section-log-form-{{ loop.index }}'); if(!f.reportValidity()) return false;">
+                                <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                                保存设代日志
+                            </button>
+                            {# V0.0.9：输出 markdown 按钮（直接 window.open 触发浏览器下载 zip） #}
+                            <button type="button" class="btn-section"
+                                    onclick="window.open('/api/section-log/export?section=' + encodeURIComponent('{{ section_name }}') + '&days=30', '_blank');">
+                                <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+                                输出 markdown（最近 30 天）
+                            </button>
+                            {# V0.0.11 BUG FIX：重置按钮不仅调用 form.reset()，还要清掉多图缩略图网格、文件 input value、
+                               data-latest-log-id、状态文字，否则切换日期后"重置"会留下旧图。 #}
+                            <button type="button" class="btn-section"
+                                    onclick="var f=document.getElementById('section-log-form-{{ loop.index }}'); f.reset();
+                                             var imgRow=document.getElementById('log-image-row-{{ loop.index }}');
+                                             if (imgRow) imgRow.setAttribute('data-latest-log-id','');
+                                             var grid=document.getElementById('log-image-grid-{{ loop.index }}');
+                                             if (grid) grid.innerHTML='';
+                                             var empty=document.getElementById('log-image-empty-{{ loop.index }}');
+                                             var ist=document.getElementById('log-image-status-{{ loop.index }}');
+                                             if (empty) empty.style.display='';
+                                             if (ist) ist.innerHTML='';
+                                             var fin=document.getElementById('log-image-input-{{ loop.index }}');
+                                             if (fin) fin.value='';
+                                             var st=document.getElementById('log-status-{{ loop.index }}');
+                                             if (st) st.innerHTML='<span class=&quot;text-muted-foreground&quot;>已重置（注意：已上传的图片仍在服务器，仅清空预览）</span>';">
+                                <i data-lucide="refresh-ccw" class="w-3.5 h-3.5"></i>
+                                重置
+                            </button>
+                            <button type="button" class="btn-section" onclick="window.toggleLogForm('log-form-{{ loop.index }}', this)">
+                                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                关闭
+                            </button>
+                        </div>
+                        <div class="log-status" id="log-status-{{ loop.index }}"></div>
+                    </form>
+                </div>
+
+                {# V0.0.6 BUG FIX：历史日志列表（最近 5 条） #}
+                <div class="log-history" data-history-for="{{ section_name }}">
+                    <div class="log-history-title">
+                        <i data-lucide="history" class="w-3.5 h-3.5"></i>
+                        {{ section_name }} · 近期设代日志
+                    </div>
+                    <div class="log-history-list">
+                        {% set sec_logs = (recent_logs or {}).get(section_name, []) %}
+                        {% if sec_logs %}
+                            {# V0.0.9：近期栏目按时间倒序展示，每条显示时分秒 + 填报人 + 审核人 #}
+                            {% for lg in sec_logs %}
+                            <div class="log-history-item">
+                                <div>
+                                    <div class="lh-date">{{ lg.log_date }}</div>
+                                    <div class="lh-meta">
+                                        <span title="最后保存时间">{{ lg.saved_at }}</span><br>
+                                        填报 {{ lg.reporter or '—' }} · 审核 {{ lg.reviewer or '—' }}
+                                    </div>
+                                </div>
+                                <div>
+                                    {% if lg.weather %}<div>🌤 {{ lg.weather }}</div>{% endif %}
+                                    {% if lg.progress_summary %}<div>📈 {{ lg.progress_summary[:60] }}{% if lg.progress_summary|length > 60 %}…{% endif %}</div>{% endif %}
+                                    {# V0.0.7：今日进尺（联动工作面后展示） #}
+                                    {% if lg.today_progress and lg.today_progress > 0 %}
+                                        <div>📏 今日进尺 {{ '%.1f'|format(lg.today_progress) }} m</div>
+                                    {% endif %}
+                                    {# V0.0.11：多图缩略图（显示所有图片的缩略图，可点击查看） #}
+                                    {% if lg.images and lg.images|length > 0 %}
+                                        <div style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px;">
+                                            {% for im in lg.images %}
+                                                <a href="{{ im.url }}" target="_blank" title="点击查看原图">
+                                                    <img src="{{ im.url }}" alt="形象图片" style="max-width: 60px; max-height: 45px; border-radius: 4px; border: 1px solid var(--sto-border);">
+                                                </a>
+                                            {% endfor %}
+                                        </div>
+                                    {% elif lg.image_url %}
+                                        {# V0.0.9 兼容：旧字段还有值时也显示 #}
+                                        <div style="margin-top: 4px;">
+                                            <a href="{{ lg.image_url }}" target="_blank">
+                                                <img src="{{ lg.image_url }}" alt="形象图片" style="max-width: 80px; max-height: 50px; border-radius: 4px; border: 1px solid var(--sto-border);">
+                                            </a>
+                                        </div>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="log-history-empty">暂无日志记录</div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        {# ===== 底部固定操作栏（用于跳转到 STO 工作台） ===== #}
+        <div class="footer-action-bar">
+            <div class="hint" id="selected-hint">
+                <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5 inline align-[-2px]"></i>
+                请先选择工作面
+            </div>
+            {# V0.0.8 BUG FIX：type="submit" + 外层 <form> 会导致按钮在未点击时也可能被触发，
+               且在没选中工作面时 HTML 规范下 type=submit 默认可点。这里改成 type="button"，
+               完全由 JS onclick 在已选工作面时打开 /workbench?face=<id>。 #}
+            <button id="recommend-btn" type="button" disabled
+                    onclick="var r=document.querySelector('#face-selector input[name=face]:checked'); if(r){window.open('/workbench?face='+r.value,'_blank');}"
+                    class="btn-recommend inline-flex items-center gap-2 rounded-md px-5 py-2.5 text-sm font-medium text-white bg-[var(--sto-primary)] hover:bg-[var(--sto-primary-dark)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sto-primary)] focus-visible:ring-offset-2"
+                    style="box-shadow: var(--sto-shadow-1);">
+                <i data-lucide="arrow-right-circle" class="w-4 h-4"></i>
+                围岩支护智能推荐
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // V0.0.6 BUG FIX：编辑保存成功后把 input.value 写回 read-mode（界面实时更新）
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.section-block').forEach(function (block) {
+            var sectionName = block.getAttribute('data-section');
+            var actions = block.querySelector('.section-actions');
+            var editBtn   = actions.querySelector('[data-action="edit"]');
+            var logBtn    = actions.querySelector('[data-action="log"]');
+            var saveBtn   = actions.querySelector('[data-action="save"]');
+            var cancelBtn = actions.querySelector('[data-action="cancel"]');
+            var statusEl  = block.querySelector('.section-save-status');
+            var editLabel = editBtn ? editBtn.querySelector('.btn-edit-label') : null;
+
+            function setMode(editing) {
+                block.querySelectorAll('tr.face-row').forEach(function (row) {
+                    row.classList.toggle('is-editing', editing);
+                });
+                if (editBtn)   editBtn.style.display   = editing ? 'none' : 'inline-flex';
+                if (logBtn)    logBtn.style.display    = editing ? 'none' : 'inline-flex';
+                if (saveBtn)   saveBtn.style.display   = editing ? 'inline-flex' : 'none';
+                if (cancelBtn) cancelBtn.style.display = editing ? 'inline-flex' : 'none';
+                if (editLabel) editLabel.textContent   = editing ? '编辑中' : '编辑';
+                if (statusEl)  statusEl.innerHTML      = '';
+            }
+
+            if (editBtn) editBtn.addEventListener('click', function () { setMode(true); });
+            if (cancelBtn) cancelBtn.addEventListener('click', function () { setMode(false); });
+
+            if (saveBtn) {
+                saveBtn.addEventListener('click', function () {
+                    var rows = block.querySelectorAll('tr.face-row');
+                    var done = 0, failed = 0, total = rows.length;
+                    // V0.0.11：累计进尺是后端按公式重算的派生值，保存成功后需整页 reload 同步
+                    var needsReload = false;
+                    if (statusEl) statusEl.innerHTML = '<span class="text-muted-foreground">保存中…</span>';
+                    rows.forEach(function (row) {
+                        var faceId = row.getAttribute('data-face-id');
+                        var inputs = row.querySelectorAll('input.edit-input');
+                        var data = new FormData();
+                        inputs.forEach(function (i) { data.append(i.name, i.value); });
+                        fetch('/api/working-face/' + faceId, { method: 'POST', body: data })
+                            .then(function (r) {
+                                if (r.ok) {
+                                    done++;
+                                    // V0.0.11 BUG FIX：原实现只把用户输入回写到 read-mode span，
+                                    // 但"累计进尺"是后端按公式重算的派生值，前端没有"输入框"可读，
+                                    // 只能通过整页 reload 拿最新值。改为保存成功后 location.reload()，
+                                    // 命中服务端 HX-Redirect:/ 行为，确保累计进尺实时同步。
+                                    needsReload = true;
+                                } else {
+                                    failed++;
+                                    // V0.0.10 BUG FIX：之前 r.ok=false 直接 swallowed，无法定位原因。
+                                    // 把服务端返回的 detail 抛回给用户，状态栏显示"保存失败（HTTP xxx: <detail>）"。
+                                    r.text().then(function (txt) {
+                                        if (statusEl) {
+                                            var msg = txt || ('HTTP ' + r.status);
+                                            statusEl.innerHTML = '<span class="text-red-600">保存失败（HTTP ' + r.status + '）：' + msg + '</span>';
+                                        }
+                                    });
+                                }
+                                if (done + failed === total) {
+                                    if (statusEl) {
+                                        if (failed === 0) {
+                                            statusEl.innerHTML = '<span class="text-[var(--sto-primary)]">✓ 已保存 ' + done + ' 个工作面</span>';
+                                        } else if (!statusEl.innerHTML) {
+                                            statusEl.innerHTML = '<span class="text-red-600">' + failed + ' 条保存失败</span>';
+                                        }
+                                    }
+                                    // V0.0.11：所有工作面保存成功 → 整页 reload 同步累计进尺等派生值
+                                    if (needsReload && failed === 0) {
+                                        setTimeout(function () { location.reload(); }, 500);
+                                    } else if (failed === 0) {
+                                        setTimeout(function () { setMode(false); }, 800);
+                                    }
+                                }
+                            })
+                            .catch(function (err) {
+                                failed++;
+                                if (statusEl) statusEl.innerHTML = '<span class="text-red-600">网络错误：' + (err && err.message || err) + '</span>';
+                            });
+                    });
+                });
+            }
+        });
+    });
+
+    // V0.0.6 BUG FIX：设代日志按钮切换表单 + 按钮高亮为主操作
+    window.toggleLogForm = function (formId) {
+        var f = document.getElementById(formId);
+        if (!f) return;
+        var isOpen = f.classList.toggle('is-open');
+        // 找到该标段分组下的"设代日志"按钮，添加/移除 is-active
+        var block = f.closest('.section-block');
+        if (block) {
+            var btn = block.querySelector('[data-action="log"]');
+            if (btn) btn.classList.toggle('is-active', isOpen);
+        }
+    };
+
+    // V0.0.7：设代日志保存成功后，服务端返回 HX-Redirect: / 头，HTMX 自动整页刷新。
+    // 工作面行 UI 与"近期设代日志"列表都从 DB 重新渲染，无需 OOB 替换。
+    // 此处不再需要额外的 JS 处理。
+
+    // V0.0.8：点击"OK 日期"chip 后，拉取该日期的已存日志并填回表单
+    // （"选择已有设代日志的日期，加载已填写的信息，并且可以增加或修改"）
+    window.loadExistingSectionLog = function (chip) {
+        var row = chip.closest('.saved-dates-row');
+        var idx = row ? row.getAttribute('data-form-index') : null;
+        var section = row ? row.getAttribute('data-section') : '';
+        var d = chip.getAttribute('data-date');
+        if (!idx || !d) return;
+        var url = '/api/section-log?section=' + encodeURIComponent(section) + '&log_date=' + encodeURIComponent(d);
+        var statusEl = document.getElementById('log-status-' + idx);
+        if (statusEl) statusEl.innerHTML = '<span class="text-muted-foreground">正在加载 ' + d + '…</span>';
+        fetch(url, { headers: { 'Accept': 'application/json' } })
+            .then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            })
+            .then(function (data) {
+                var form = document.getElementById('section-log-form-' + idx);
+                if (!form) return;
+                function setVal(name, v) {
+                    var el = form.querySelector('[name="' + name + '"]');
+                    if (el) el.value = (v === null || v === undefined) ? '' : v;
+                }
+                setVal('log_date', data.log_date || d);
+                setVal('reporter', data.reporter || '');
+                setVal('reviewer', data.reviewer || '');
+                setVal('face_id', data.face_id || 0);
+                setVal('today_progress', data.today_progress || 0);
+                setVal('updated_pile_no', data.updated_pile_no || '');
+                setVal('weather', data.weather || '');
+                setVal('progress_summary', data.progress_summary || '');
+                setVal('site_inspection', data.site_inspection || '');
+                setVal('site_acceptance', data.site_acceptance || '');
+                setVal('geological_logging', data.geological_logging || '');
+                setVal('design_doc', data.design_doc || '');
+                setVal('meetings', data.meetings || '');
+                setVal('quality_safety', data.quality_safety || '');
+                setVal('others', data.others || '');
+                setVal('suggestions', data.suggestions || '');
+
+                // V0.0.11 BUG FIX：图片与日期不对应 + 多图网格。
+                // 切到某日期的 OK chip 后，按 data.images[] 渲染多图缩略图网格，
+                // 同时把 data-latest-log-id 同步为该日期日志的 id（用于后续上传）。
+                var imgRow = document.getElementById('log-image-row-' + idx);
+                if (imgRow) {
+                    imgRow.setAttribute('data-latest-log-id', data.id || '');
+                }
+                var grid = document.getElementById('log-image-grid-' + idx);
+                var empty = document.getElementById('log-image-empty-' + idx);
+                var imageStatus = document.getElementById('log-image-status-' + idx);
+                window.renderLogImageGrid(grid, empty, idx, data.images || []);
+                if (imageStatus) {
+                    if (data.images && data.images.length) {
+                        imageStatus.innerHTML = '<span class="text-[var(--sto-primary)]">✓ 已显示 ' + d + '（' + data.images.length + ' 张）</span>';
+                    } else {
+                        imageStatus.innerHTML = '<span class="text-muted-foreground">' + d + ' 暂无图片</span>';
+                    }
+                }
+
+                if (statusEl) statusEl.innerHTML = '<span class="text-[var(--sto-primary)]">✓ 已加载 ' + d + '（可继续修改后保存）</span>';
+            })
+            .catch(function (err) {
+                if (statusEl) statusEl.innerHTML = '<span class="text-red-600">加载失败：' + err.message + '</span>';
+            });
+    };
+
+    // V0.0.11：把 images 数组渲染到指定 grid 容器中。
+    // images: [{id, url}, ...]
+    window.renderLogImageGrid = function (grid, empty, idx, images) {
+        if (!grid) return;
+        grid.innerHTML = '';
+        if (!images || images.length === 0) {
+            if (empty) empty.style.display = '';
+            return;
+        }
+        if (empty) empty.style.display = 'none';
+        images.forEach(function (im) {
+            var thumb = document.createElement('div');
+            thumb.className = 'log-image-thumb';
+            thumb.setAttribute('data-image-id', im.id);
+            thumb.innerHTML =
+                '<a href="' + im.url + '" target="_blank" title="点击查看原图">' +
+                '<img src="' + im.url + '" alt="形象图片" class="log-image-preview">' +
+                '</a>' +
+                '<button type="button" class="log-image-delete" ' +
+                'onclick="window.deleteLogImage(\'' + idx + '\', \'' + im.id + '\', this);" ' +
+                'title="删除这张图片">×</button>';
+            grid.appendChild(thumb);
+        });
+    };
+
+    // V0.0.11：删除一张设代日志形象图片（调用 DELETE /api/section-log/image/{id}）
+    window.deleteLogImage = function (idx, imageId, btn) {
+        if (!confirm('确定删除这张图片？此操作不可恢复。')) return;
+        var imageStatus = document.getElementById('log-image-status-' + idx);
+        if (imageStatus) imageStatus.innerHTML = '<span class="text-muted-foreground">正在删除…</span>';
+        fetch('/api/section-log/image/' + imageId, { method: 'DELETE' })
+            .then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            })
+            .then(function () {
+                // 局部移除缩略图 DOM，无需整页刷新
+                var thumb = btn ? btn.closest('.log-image-thumb') : document.querySelector('.log-image-thumb[data-image-id="' + imageId + '"]');
+                if (thumb) thumb.remove();
+                var grid = document.getElementById('log-image-grid-' + idx);
+                var empty = document.getElementById('log-image-empty-' + idx);
+                if (grid && grid.children.length === 0 && empty) empty.style.display = '';
+                if (imageStatus) imageStatus.innerHTML = '<span class="text-[var(--sto-primary)]">✓ 已删除</span>';
+            })
+            .catch(function (err) {
+                if (imageStatus) imageStatus.innerHTML = '<span class="text-red-600">删除失败：' + err.message + '</span>';
+            });
+    };
+
+    // V0.0.8 BUG FIX：<script> 在 body 末尾，"DOMContentLoaded" 早已 fire → 在它里写的绑定
+    // 永远不会执行 → OK chip 看起来"点了没反应"。改为**脚本执行时立即绑定**（不依赖
+    // DOMContentLoaded），并对 htmx:afterSwap 也做一次再绑定（保险）。
+    function bindSavedDateChips() {
+        document.querySelectorAll('.saved-dates-row .sd-chip').forEach(function (chip) {
+            if (chip.dataset.stoBound === '1') return;
+            chip.dataset.stoBound = '1';
+            chip.addEventListener('click', function () { window.loadExistingSectionLog(chip); });
+        });
+    }
+    // 立即执行（DOM 已存在）
+    bindSavedDateChips();
+    // HTMX 部分刷新后再次绑定
+    document.body.addEventListener('htmx:afterSwap', bindSavedDateChips);
+
+    // V0.0.11：形象图片上传（点击"上传形象图片（可多选）"按钮触发隐藏 file input，
+    // 选完 N 张文件后一次性 POST 到 /api/section-log/{log_id}/images；追加式写入，
+    // 不替换旧图。成功后按返回的 images[] 列表重渲染缩略图网格）。
+    function bindLogImageUploads() {
+        document.querySelectorAll('.log-image-row').forEach(function (row) {
+            var idx = row.id.replace('log-image-row-', '');
+            var input = document.getElementById('log-image-input-' + idx);
+            var status = document.getElementById('log-image-status-' + idx);
+            if (!input || input.dataset.stoBound === '1') return;
+            input.dataset.stoBound = '1';
+            input.addEventListener('change', function () {
+                var files = input.files ? Array.from(input.files) : [];
+                if (files.length === 0) return;
+                var logId = row.getAttribute('data-latest-log-id');
+                if (!logId) {
+                    if (status) status.innerHTML = '<span class="text-red-600">请先保存设代日志再上传图片</span>';
+                    input.value = '';
+                    return;
+                }
+                if (status) status.innerHTML = '<span class="text-muted-foreground">正在上传 ' + files.length + ' 张…</span>';
+                var fd = new FormData();
+                files.forEach(function (f) { fd.append('images', f); });
+                fetch('/api/section-log/' + logId + '/images', { method: 'POST', body: fd })
+                    .then(function (r) {
+                        if (!r.ok) throw new Error('HTTP ' + r.status);
+                        return r.json();
+                    })
+                    .then(function (data) {
+                        var grid = document.getElementById('log-image-grid-' + idx);
+                        var empty = document.getElementById('log-image-empty-' + idx);
+                        window.renderLogImageGrid(grid, empty, idx, data.images || []);
+                        if (status) status.innerHTML = '<span class="text-[var(--sto-primary)]">✓ 已上传 ' + files.length + ' 张（共 ' + (data.images ? data.images.length : 0) + ' 张）</span>';
+                    })
+                    .catch(function (err) {
+                        if (status) status.innerHTML = '<span class="text-red-600">上传失败：' + err.message + '</span>';
+                    })
+                    .finally(function () { input.value = ''; });
+            });
+        });
+    }
+    bindLogImageUploads();
+    document.body.addEventListener('htmx:afterSwap', bindLogImageUploads);
+</script>
+{% endblock %}

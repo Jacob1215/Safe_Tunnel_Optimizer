@@ -100,7 +100,9 @@ class ModelRegistry:
             self._n_classes[key] = n_classes
             self._labels[key] = label
 
-            pkl_path = self.model_dir / f"{key}.pkl"
+            # V0.0.3：模型文件名由 manifest 的 model_file 声明（如 XGBoost_*_Classification_model.pkl）
+            model_file = comp.get("model_file", f"{key}.pkl")
+            pkl_path = self.model_dir / model_file
             meta_path = self.model_dir / f"{key}.meta.json"
 
             model: SupportModel | None = None
@@ -111,6 +113,10 @@ class ModelRegistry:
                 try:
                     model = self._load_real_model(pkl_path)
                     version, file_name = self._read_meta(meta_path, pkl_path)
+                    # 真实模型的类别数以模型自身为准，避免码表滞后时越界码被钳到 0
+                    real_n = getattr(model, "n_classes", None)
+                    if real_n:
+                        n_classes = real_n
                 except Exception as e:  # noqa: BLE001
                     # 真实模型加载失败，按策略回落到桩
                     if not self.allow_stub:
@@ -235,9 +241,28 @@ class _SklearnAdapter:
 
     def __init__(self, obj: Any) -> None:
         self._obj = obj
+        self.n_classes = self._infer_n_classes(obj)
+
+    @staticmethod
+    def _infer_n_classes(obj: Any) -> int | None:
+        """从已加载模型推断类别数（优先 n_classes_，其次 classes_ 长度）。"""
+        for attr in ("n_classes_", "classes_"):
+            v = getattr(obj, attr, None)
+            if v is None:
+                continue
+            try:
+                n = len(v)
+            except TypeError:
+                try:
+                    n = int(v)
+                except (TypeError, ValueError):
+                    continue
+            if n and n > 0:
+                return n
+        return None
 
     def predict(self, input_vector: list[int]) -> int:
-        # 构造 2D 输入：1 行 7 列
+        # 构造 2D 输入：1 行 N 列（N = 输入向量维度）
         import numpy as np  # 局部导入
 
         x = np.array([input_vector], dtype=int)

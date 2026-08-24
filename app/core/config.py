@@ -42,6 +42,15 @@ class Settings(BaseSettings):
     # 无真实模型时是否启用桩实现跑通链路
     allow_stub_models: bool = True
 
+    # 上传目录（掌子面照片 / 地质素描图落盘位置）
+    upload_dir: Path = Field(default=Path("data/uploads"))
+
+    # 单张图片大小上限（5MB）
+    max_image_bytes: int = 5 * 1024 * 1024
+
+    # 允许的图片后缀
+    allowed_image_suffixes: tuple[str, ...] = (".jpg", ".jpeg", ".png", ".webp")
+
     @property
     def db_url(self) -> str:
         """SQLite 连接串。"""
@@ -58,6 +67,13 @@ class Settings(BaseSettings):
     @property
     def mapping_dir_abs(self) -> Path:
         p = self.mapping_dir if self.mapping_dir.is_absolute() else (PROJECT_ROOT / self.mapping_dir)
+        return p
+
+    @property
+    def upload_dir_abs(self) -> Path:
+        """上传根目录，按访问权限创建并返回绝对路径。"""
+        p = self.upload_dir if self.upload_dir.is_absolute() else (PROJECT_ROOT / self.upload_dir)
+        p.mkdir(parents=True, exist_ok=True)
         return p
 
 
