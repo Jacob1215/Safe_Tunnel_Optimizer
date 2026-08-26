@@ -117,21 +117,45 @@ def _serialize_geo(rec: GeoParamRecord | None) -> dict | None:
     }
 
 
+def _component_field_segments(key: str, config: str) -> list[tuple[str, str]]:
+    """V0.0.14：把某构件 config 字符串按码表 field_order 拆成 (字段名, 值) 列表。
+
+    字段数少于分段数时多余段归到最后一个字段名；字段数多时分段不足补空串。
+    供前端字段级编辑输入框回填。
+    """
+    decoder = get_decoder()
+    order = decoder.field_order(key)
+    segments = (config or "").split("_")
+    if not order:
+        return [("字段" + str(i), s) for i, s in enumerate(segments)]
+    pairs = []
+    for i, seg in enumerate(segments):
+        fname = order[i] if i < len(order) else (order[-1] if order else f"字段{i}")
+        pairs.append((fname, seg))
+    # 若字段数多于分段数，补空值字段
+    for i in range(len(segments), len(order)):
+        pairs.append((order[i], ""))
+    return pairs
+
+
 def _serialize_support(rec: SupportResultRecord | None) -> dict | None:
     if rec is None:
         return None
+    configs = {
+        "shotcrete": rec.config_shotcrete,
+        "steel_mesh": rec.config_steel_mesh,
+        "bolt": rec.config_bolt,
+        "steel_arch": rec.config_steel_arch,
+        "secondary_lining": rec.config_secondary_lining,
+        "advanced_support": rec.config_advanced_support,
+    }
     return {
         "pile_no": rec.pile_no,
         "cycle_no": rec.cycle_no,
         "timestamp": rec.timestamp,
-        "configs": {
-            "shotcrete": rec.config_shotcrete,
-            "steel_mesh": rec.config_steel_mesh,
-            "bolt": rec.config_bolt,
-            "steel_arch": rec.config_steel_arch,
-            "secondary_lining": rec.config_secondary_lining,
-            "advanced_support": rec.config_advanced_support,
-        },
+        "configs": configs,
+        # V0.0.14：每个构件的 (字段名, 值) 列表，供字段级编辑表单
+        "field_segments": {k: _component_field_segments(k, configs[k]) for k in configs},
         "codes": {
             "shotcrete": rec.code_shotcrete,
             "steel_mesh": rec.code_steel_mesh,
@@ -921,6 +945,8 @@ def index(request: Request, face: int | None = Query(default=None, alias="face")
         geo_record=geo,
         support_record=support,
         current_face=current_face,
+        # V0.0.14：传给模板，保持循环链接/新增循环的工作面上下文
+        current_face_id=face,
     )
 
 
@@ -964,20 +990,30 @@ def create_cycle(
                 session.commit()
             cid = existing.id  # type: ignore[assignment]
 
+    # V0.0.14：重定向保留工作面上下文，确保循环切换后仍是该工作面的开挖循环列表
+    if working_face_id is not None:
+        return RedirectResponse(f"/cycles/{cid}?face={working_face_id}",
+                                status_code=status.HTTP_303_SEE_OTHER)
     return RedirectResponse(f"/cycles/{cid}", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.get("/cycles/{cycle_id}")
-def select_cycle(cycle_id: int, request: Request):
+def select_cycle(cycle_id: int, request: Request,
+                 face: int | None = Query(default=None, alias="face")):
     """切换循环：渲染整页（V0.0.1 简化：返回整页 HTML，HTMX 替换 main）。
 
-    后续可拆为多个 hx-target 片段，V0.0.1 整页替换足够。
+    V0.0.14：携带 face 参数；循环列表始终按当前工作面过滤，
+    切换循环后仍停留在该工作面的开挖循环视图。
     """
     with Session(engine) as session:
         target = session.get(CycleIndex, cycle_id)
         if target is None:
-            return render_index(request=request, cycles=_list_cycles(session),
-                                geo_record=None, support_record=None)
+            return render_index(
+                request=request,
+                cycles=_list_cycles(session, face_id=face),
+                geo_record=None, support_record=None,
+                current_face_id=face,
+            )
 
         pile_no = target.pile_no
         cycle_no = target.cycle_no
@@ -993,7 +1029,7 @@ def select_cycle(cycle_id: int, request: Request):
                 SupportResultRecord.cycle_no == cycle_no,
             )
         ).first()
-        cycles = _list_cycles(session)
+        cycles = _list_cycles(session, face_id=face)
 
     return render_index(
         request=request,
@@ -1002,7 +1038,46 @@ def select_cycle(cycle_id: int, request: Request):
         cycles=cycles,
         geo_record=_serialize_geo(geo_rec),
         support_record=_serialize_support(support_rec),
+        current_face_id=face,
     )
+
+
+@router.delete("/cycles/{cycle_id}", tags=["pages"])
+def delete_cycle(cycle_id: int, request: Request,
+                 face: int | None = Query(default=None, alias="face")):
+    """V0.0.14：删除开挖循环及其关联的围岩参数与支护结果。
+
+    删除后 303 重定向回该工作面工作台，保持工作面上下文。
+    """
+    with Session(engine) as session:
+        target = session.get(CycleIndex, cycle_id)
+        if target is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                detail="循环不存在")
+        pile_no = target.pile_no
+        cycle_no = target.cycle_no
+        # 删除关联围岩参数
+        for g in session.exec(
+            select(GeoParamRecord).where(
+                GeoParamRecord.pile_no == pile_no,
+                GeoParamRecord.cycle_no == cycle_no,
+            )
+        ).all():
+            session.delete(g)
+        # 删除关联支护结果
+        for s in session.exec(
+            select(SupportResultRecord).where(
+                SupportResultRecord.pile_no == pile_no,
+                SupportResultRecord.cycle_no == cycle_no,
+            )
+        ).all():
+            session.delete(s)
+        session.delete(target)
+        session.commit()
+
+    if face is not None:
+        return RedirectResponse(f"/workbench?face={face}", status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse("/workbench", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.get("/fragments/support/{pile_no}/{cycle_no}")

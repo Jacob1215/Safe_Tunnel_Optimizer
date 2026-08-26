@@ -1,7 +1,7 @@
 services:
   app:
     build: .
-    image: safe-tunnel-optimizer:0.0.13
+    image: safe-tunnel-optimizer:0.0.15
     container_name: sto-app
     ports:
       - "8100:8000"

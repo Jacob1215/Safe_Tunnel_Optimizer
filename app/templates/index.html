@@ -66,6 +66,7 @@
                     新增开挖循环
                 </summary>
                 <form method="post" action="/cycles" class="px-3 py-3 space-y-2">
+                    {% if current_face_id %}<input type="hidden" name="working_face_id" value="{{ current_face_id }}">{% endif %}
                     <div>
                         <label for="new-pile-no" class="text-[11px] text-muted-foreground">桩号</label>
                         <input id="new-pile-no" name="pile_no" type="text" required
@@ -90,14 +91,26 @@
                 {% if cycles %}
                 <div class="px-3 py-1 space-y-1">
                     {% for c in cycles %}
-                    <a href="/cycles/{{ c.id }}"
-                       class="block w-full text-left px-3 py-2.5 rounded-md hover:bg-muted focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 flex items-center justify-between group {% if c.pile_no == current_pile_no and c.cycle_no == current_cycle_no %}bg-primary text-primary-foreground{% endif %}">
-                        <div>
-                            <div class="text-sm font-medium {% if c.pile_no == current_pile_no and c.cycle_no == current_cycle_no %}text-primary-foreground{% else %}text-foreground{% endif %}">第 {{ c.cycle_no }} 循环</div>
-                            <div class="text-xs {% if c.pile_no == current_pile_no and c.cycle_no == current_cycle_no %}opacity-90{% else %}text-muted-foreground{% endif %}">{{ c.pile_no }} · {{ c.timestamp | fmt_dt }}</div>
-                        </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 opacity-80"></i>
-                    </a>
+                    {% set is_active = c.pile_no == current_pile_no and c.cycle_no == current_cycle_no %}
+                    {% set face_q = '?face=' ~ current_face_id if current_face_id else '' %}
+                    <div class="flex items-center gap-1 rounded-md group {% if is_active %}bg-primary{% else %}hover:bg-muted{% endif %}">
+                        <a href="/cycles/{{ c.id }}{{ face_q }}"
+                           class="flex-1 min-w-0 block text-left px-3 py-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 flex items-center justify-between">
+                            <div class="min-w-0">
+                                <div class="text-sm font-medium truncate {% if is_active %}text-primary-foreground{% else %}text-foreground{% endif %}">第 {{ c.cycle_no }} 循环</div>
+                                <div class="text-xs truncate {% if is_active %}opacity-90{% else %}text-muted-foreground{% endif %}">{{ c.pile_no }} · {{ c.timestamp | fmt_dt }}</div>
+                            </div>
+                            <i data-lucide="chevron-right" class="w-4 h-4 opacity-80 shrink-0"></i>
+                        </a>
+                        {# V0.0.14：删除该循环（含关联围岩参数与支护结果） #}
+                        <button type="button" title="删除该循环"
+                                hx-delete="/cycles/{{ c.id }}{{ face_q }}"
+                                hx-confirm="确定删除该开挖循环（含关联的围岩参数与支护结果）？"
+                                hx-target="body"
+                                class="mr-2 shrink-0 rounded p-1.5 {% if is_active %}text-primary-foreground/80 hover:bg-primary-foreground/10{% else %}text-muted-foreground hover:text-red-500 hover:bg-red-50{% endif %}">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
                     {% endfor %}
                 </div>
                 {% else %}
@@ -130,6 +143,7 @@
                   class="flex-1 flex flex-col">
                 <input type="hidden" name="pile_no" value="{{ current_pile_no }}">
                 <input type="hidden" name="cycle_no" value="{{ current_cycle_no }}">
+                {% if current_face_id %}<input type="hidden" name="face" value="{{ current_face_id }}">{% endif %}
 
                 <div class="flex-1 px-5 py-4">
                     <div class="space-y-3">
@@ -321,7 +335,23 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-2 gap-3">
+                {# V0.0.15：6 构件参数 - 单一 form + 一个总体保存按钮 #}
+                <form hx-post="/api/support-result/update" hx-target="#support-results" hx-swap="outerHTML"
+                      class="space-y-3">
+                    <input type="hidden" name="pile_no" value="{{ support_record.pile_no }}">
+                    <input type="hidden" name="cycle_no" value="{{ support_record.cycle_no }}">
+                    {% if current_face_id %}<input type="hidden" name="face" value="{{ current_face_id }}">{% endif %}
+
+                    {# 总体保存工具栏 #}
+                    <div class="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2" style="box-shadow: var(--sto-shadow-1);">
+                        <span class="text-xs text-muted-foreground">支护参数字段可在下方直接编辑</span>
+                        <button type="submit"
+                                class="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90">
+                            <i data-lucide="save" class="w-3.5 h-3.5"></i>保存支护参数
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
                     {% set icon_map = {
                         'shotcrete': 'box', 'steel_mesh': 'grid-3x3', 'bolt': 'anchor',
                         'steel_arch': 'layers', 'secondary_lining': 'shield', 'advanced_support': 'arrow-up-from-line'
@@ -333,10 +363,20 @@
                             <span class="text-xs font-medium text-foreground">{{ label }}</span>
                             <span class="ml-auto text-[10px] text-muted-foreground font-mono">码 {{ support_record.codes[key] }}</span>
                         </div>
-                        <div class="font-mono text-sm text-primary bg-[var(--sto-surface-blue-light)] rounded px-2 py-1 break-all" title="{{ support_record.configs[key] }}">{{ support_record.configs[key] }}</div>
+                        {# V0.0.14/15：字段级可编辑输入框 #}
+                        <div class="space-y-1.5 mt-1">
+                            {% for field, seg in support_record.field_segments[key] %}
+                            <label class="flex items-center gap-2 text-[10px] text-muted-foreground">
+                                <span class="w-24 shrink-0">{{ field }}</span>
+                                <input name="{{ key }}:{{ field }}" value="{{ seg }}"
+                                       class="flex-1 min-w-0 rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground focus:border-primary focus:outline-none">
+                            </label>
+                            {% endfor %}
+                        </div>
                     </div>
                     {% endfor %}
-                </div>
+                    </div>
+                </form>
                 {% else %}
                 <div class="text-center text-muted-foreground py-12">
                     <i data-lucide="hard-hat" class="w-12 h-12 mx-auto mb-3 opacity-30"></i>

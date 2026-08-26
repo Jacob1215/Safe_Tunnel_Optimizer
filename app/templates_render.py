@@ -43,10 +43,12 @@ def render_index(request: Any, *,
                  cycles: list[dict] | None = None,
                  geo_record: dict | None = None,
                  support_record: dict | None = None,
-                 current_face: Any = None) -> Any:
+                 current_face: Any = None,
+                 current_face_id: int | None = None) -> Any:
     """渲染首页三栏。
 
     V0.0.4：新增 current_face 上下文（来自 /?face=<id>），用于顶部状态栏展示当前工作面。
+    V0.0.14：新增 current_face_id，模板用其保持循环链接/新增循环的工作面上下文。
     """
     ctx: dict[str, Any] = {
         "request": request,
@@ -67,6 +69,8 @@ def render_index(request: Any, *,
         "decoder_labels": {k: get_decoder().label(k) for k in OUTPUT_KEYS},
         # V0.0.4：形象面貌页跳转后顶部状态栏显示当前工作面
         "current_face": current_face,
+        # V0.0.14：当前工作面 id，模板用于循环链接/新增循环携带 face 上下文
+        "current_face_id": current_face_id or current_face.id if current_face else current_face_id,
     }
     return templates.TemplateResponse(request, "index.html", ctx)
 
@@ -132,8 +136,9 @@ def render_support_results(request: Any,
                            cycle_no: int,
                            result: SupportResult,
                            decoder: Decoder,
-                           input_vector: list[int]) -> Any:
-    """渲染右栏片段（推荐后或联动时替换）。"""
+                           input_vector: list[int],
+                           current_face_id: int | None = None) -> Any:
+    """渲染右栏片段（推荐后或联动时替换）。V0.0.14：新增 current_face_id 供字段表单携带 face 上下文。"""
     # 构造 6 构件展示数据：字段顺序 + 配置分列（预先 zip）
     components_data = []
     for key in OUTPUT_KEYS:
@@ -167,6 +172,8 @@ def render_support_results(request: Any,
             "inferred_at": datetime.now(timezone.utc),
             "components_data": components_data,
             "result": result,
+            # V0.0.14：字段表单保存后保持工作面上下文
+            "current_face_id": current_face_id,
         },
     )
 

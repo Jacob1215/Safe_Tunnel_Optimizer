@@ -9,10 +9,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
+from fastapi.responses import HTMLResponse
 from sqlmodel import Session, select
 
 from app.core.db import engine
-from app.core.decode import get_decoder
+from app.core.decode import OUTPUT_KEYS, get_decoder
 from app.core.inference import get_registry
 from app.core.models import CycleIndex, GeoParamRecord, SupportResultRecord
 from app.core.quantize import GeoParams, get_quantizer
@@ -134,10 +135,13 @@ async def recommend(request: Request,
                     structure_type: str = Form(...),
                     joint_combination: str = Form(...),
                     groundwater_state: str = Form(...),
-                    special: str = Form(...)):
+                    special: str = Form(...),
+                    # V0.0.14：可选工作面 id，推荐后右栏字段表单携带此上下文
+                    face: int | None = Form(default=None)):
     """触发推理，返回右栏 HTML 片段（HTMX 替换右栏）。
 
     V0.0.2：表单提交类型改为 multipart（带两张图片）。
+    V0.0.14：新增可选 face，推荐后右栏字段表单保存时保持工作面上下文。
     """
     # 图片落盘放在事务外：磁盘 I/O 不要跟 DB 事务耦合，也避免超时
     face_rel = await save_upload_file(pile_no, cycle_no, "face", face_image)
@@ -240,6 +244,7 @@ async def recommend(request: Request,
         result=result,
         decoder=decoder,
         input_vector=vec,
+        current_face_id=face,
     )
 
 
@@ -278,3 +283,83 @@ def get_recommendation(pile_no: str, cycle_no: int):
                 "advanced_support": rec.config_advanced_support,
             },
         }
+
+
+# ===== V0.0.14：支护参数字段级编辑保存 =====
+
+# 6 构件配置字符串到 DB 列的映射
+_CONFIG_COL = {
+    "shotcrete": "config_shotcrete",
+    "steel_mesh": "config_steel_mesh",
+    "bolt": "config_bolt",
+    "steel_arch": "config_steel_arch",
+    "secondary_lining": "config_secondary_lining",
+    "advanced_support": "config_advanced_support",
+}
+
+
+@router.post("/api/support-result/update", tags=["recommend"])
+async def update_support_fields(request: Request):
+    """V0.0.15：一次保存全部构件的字段级修改。
+
+    V0.0.14 实现单构件 `component:<field>=<value>` 的字段级编辑保存；
+    V0.0.15 改为同一 form 提交所有构件字段，扫描 form 中所有 `构件:字段` 键，
+    按构件分组，各自按码表 field_order 顺序用 `_` 拼接回 config，更新对应 config_<key>。
+    下次打开时从最新 config 拆分回填 → 即"最后修改状态"。
+    """
+    form = await request.form()
+    pile_no = (form.get("pile_no") or "").strip()
+    cycle_no = int(form.get("cycle_no") or 0)
+    face = form.get("face")
+    face = int(face) if face and str(face).isdigit() else None
+    if cycle_no < 1:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="无效循环编号")
+
+    decoder = get_decoder()
+    # 按构件分组收集字段值，键形如 "shotcrete:喷混标号"
+    grouped: dict[str, dict[str, str]] = {}
+    for k, v in form.items():
+        if ":" in k:
+            prefix, _, fname = k.partition(":")
+            if prefix in _CONFIG_COL:
+                grouped.setdefault(prefix, {})[fname] = v
+
+    if not grouped:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="未提交任何构件的字段值")
+
+    for component in grouped:
+        if component not in _CONFIG_COL or not decoder.field_order(component):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                detail=f"构件 {component} 无 field_order")
+
+    with Session(engine) as session:
+        rec = session.exec(
+            select(SupportResultRecord).where(
+                SupportResultRecord.pile_no == pile_no,
+                SupportResultRecord.cycle_no == cycle_no,
+            )
+        ).first()
+        if rec is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                detail="该循环尚无支护结果")
+        cid = rec.id
+
+        for component, values in grouped.items():
+            order = decoder.field_order(component)
+            old_config = getattr(rec, _CONFIG_COL[component]) or ""
+            old_segments = old_config.split("_")
+            new_segments = []
+            for i, fname in enumerate(order):
+                if fname in values:
+                    new_segments.append(values[fname])
+                else:
+                    new_segments.append(old_segments[i] if i < len(old_segments) else "")
+            setattr(rec, _CONFIG_COL[component], "_".join(new_segments))
+        session.commit()
+
+    redirect_to = f"/cycles/{cid}" + (f"?face={face}" if face is not None else "")
+    return HTMLResponse(
+        content='<div class="text-xs text-[var(--sto-primary)] font-medium">✓ 支护参数已保存</div>',
+        headers={"HX-Redirect": redirect_to},
+    )
